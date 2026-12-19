@@ -1,27 +1,14 @@
-// The stitched body + grafted parts. Parts are real creature limbs ripped by bone weight, animated by their own clips.
+// The playable body + grafted parts. Parts are real creature limbs ripped by bone weight, animated by their own clips.
 import * as THREE from 'three';
-import { ripPart, maskBones, findBone, toonOf } from './assets.js';
-import { PARTS, SLOTS, SLOT_SOCKET, SLOT_HIDES } from './parts.js';
+import { ripPart, maskBones, findBone, san } from './assets.js';
+import { PARTS, SLOTS } from './parts.js';
+import { charOf } from './characters.js';
 import { pal } from './render.js';
 
-const BODY_CLIPS = {
-  idle: 'Idle_Loop', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop', sprint: 'Sprint_Loop', jumpStart: 'Jump_Start', air: 'Jump_Loop',
-  land: 'Jump_Land', punch: 'Punch_Jab', punch2: 'Punch_Cross', hit: 'Hit_Chest', death: 'Death01', swim: 'Swim_Fwd_Loop',
-  swimIdle: 'Swim_Idle_Loop', rip: 'PickUp_Table', crouch: 'Crouch_Idle_Loop', spell: 'Spell_Simple_Shoot', dance: 'Dance_Loop',
-  roll: 'Roll', interact: 'Interact', climb: 'Crouch_Fwd_Loop', glide: 'Jump_Loop',
-};
-const ONESHOT = new Set(['punch', 'punch2', 'hit', 'death', 'rip', 'spell', 'roll', 'land', 'jumpStart', 'interact']);
+const ONESHOT = new Set(['punch', 'punch2', 'hit', 'death', 'rip', 'land', 'jumpStart', 'crouch']);
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
-
-// Skin colours for the stitched body (patchwork). Joints material = thread.
-export const SKINS = [
-  { name: 'Pale', main: '#d6cdb3', thread: '#3b3342' },
-  { name: 'Grave', main: '#82797f', thread: '#120e16' },
-  { name: 'Flesh', main: '#e0a98e', thread: '#4f1a26' },
-  { name: 'Moss', main: '#8ca352', thread: '#21382a' },
-  { name: 'Bruise', main: '#86557f', thread: '#120e16' },
-  { name: 'Clay', main: '#ad7e4f', thread: '#2a1c19' },
-];
+// Stitch's measured shape: part offsets in parts.js were tuned on it, other bodies shift by the difference
+const REF = { headTop: 0.252, backDepth: 0.155, hipDepth: 0.074 };
 
 export function skinnedBox(root) {
   const box = new THREE.Box3(); root.updateMatrixWorld(true);
@@ -103,58 +90,95 @@ export class PartInstance {
 }
 
 export class Avatar {
-  constructor(lib, skin = 0) {
+  constructor(lib, charId) {
     this.lib = lib;
     this.root = new THREE.Group();      // feet at y=0, faces +Z
     this.inner = new THREE.Group(); this.root.add(this.inner);
-    this.body = lib.clone('body'); this.body.rotation.y = Math.PI; this.inner.add(this.body); // model faces -Z; we use +Z
-    this.meshes = [];
-    this.body.traverse(o => { if (o.isSkinnedMesh) { o.geometry = o.geometry.clone(); o.material = o.material.clone(); this.meshes.push(o); } });
-    this.setSkin(skin);
+    this.parts = {}; this.innerY = 0; this.flashT = 0;
+    this.setChar(charId);
+  }
+  // build (or rebuild) the body for a character; keeps grafted parts
+  setChar(id) {
+    const ch = charOf(id);
+    if (this.body && this.char === ch.id) return;
+    const keep = this.body ? this.ids() : {};
+    if (this.body) { this.mixer.stopAllAction(); this.body.removeFromParent(); }
+    for (const s of SLOTS) if (this.parts[s]) { this.parts[s].dispose(); delete this.parts[s]; }
+    this.char = ch.id; this.def = ch; this.oneShot = null; this.cur = null;
+    this.inner.position.set(0, 0, 0); this.inner.rotation.set(0, 0, 0); this.innerY = 0;
+    this.body = this.lib.clone(ch.model); this.body.rotation.y = ch.facing; this.inner.add(this.body);
+    this.meshes = []; this.mats = [];
+    const hideM = (ch.hideMeshes || []).map(san);
+    this.body.traverse(o => {
+      if (!o.isMesh) return;
+      for (let p = o; p; p = p.parent) if (hideM.includes(p.name)) { o.visible = false; return; }
+      o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone();
+      for (const m of [].concat(o.material)) { if (ch.colors && ch.colors[m.name]) m.color.copy(pal(ch.colors[m.name])); this.mats.push(m); }
+      if (o.isSkinnedMesh) { o.geometry = o.geometry.clone(); this.meshes.push(o); }
+      o.castShadow = true; o.receiveShadow = true;
+    });
     this.mixer = new THREE.AnimationMixer(this.body);
     this.actions = {};
-    for (const [k, n] of Object.entries(BODY_CLIPS)) {
-      const c = lib.clip('body', n); if (!c) continue;
+    for (const [k, n] of Object.entries(ch.clips)) {
+      const c = this.lib.clip(ch.model, n); if (!c) continue;
       const a = this.mixer.clipAction(c);
       if (ONESHOT.has(k)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
       this.actions[k] = a;
     }
-    this.cur = null; this.oneShot = null;
     this.play('idle', 0); this.mixer.update(0.01);
-    // normalise to 1.75m
-    const b = skinnedBox(this.body); const h = b.max.y - b.min.y;
-    this.bodyScale = 1.75 / h; this.body.scale.multiplyScalar(this.bodyScale);
-    this.body.position.y = -b.min.y * this.bodyScale;
+    // normalise height
+    this.body.scale.setScalar(1); this.body.position.set(0, 0, 0); this.root.updateMatrixWorld(true);
+    const b0 = skinnedBox(this.body), rootInv = this.root.matrixWorld.clone().invert();
+    const lo = b0.min.clone().applyMatrix4(rootInv).y, hi = b0.max.clone().applyMatrix4(rootInv).y;
+    this.bodyScale = ch.height / (hi - lo); this.body.scale.setScalar(this.bodyScale);
+    this.body.position.y = -lo * this.bodyScale;
     this.root.updateMatrixWorld(true);
+    // sockets: rest position + rest rotation relative to the root
     this.sockets = {}; this.rest = {};
+    const rq = this.root.getWorldQuaternion(new THREE.Quaternion()).invert();
     for (const s of SLOTS) {
-      const bone = findBone(this.body, SLOT_SOCKET[s]); this.sockets[s] = bone;
+      const bone = findBone(this.body, ch.sockets[s]); this.sockets[s] = bone;
       this.rest[s] = this.root.worldToLocal(bone.getWorldPosition(new THREE.Vector3()));
-      this.rest[s + 'Q'] = bone.getWorldQuaternion(new THREE.Quaternion());
+      this.rest[s + 'Q'] = rq.clone().multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
     }
     this.hipRest = this.rest.legs.y;
     this.headBone = this.sockets.head;
-    this.parts = {}; this.innerY = 0; this.lean = 0;
-    this.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    this.flashT = 0;
+    this.measureShape();
+    for (const s of SLOTS) if (keep[s]) this.setPart(s, keep[s]);
+    this.applyMasks();
   }
-  setSkin(i) {
-    const s = SKINS[i % SKINS.length]; this.skin = i;
+  // how far the head top / back / rump sit from their bones (so grafts sit on the surface of any body)
+  measureShape() {
+    const hb = this.sockets.head, bb = this.sockets.back, pb = this.sockets.legs;
+    let top = -1e9, back = 1e9, hip = 1e9;
     for (const m of this.meshes) {
-      const main = /Joint/i.test(m.material.name) ? s.thread : s.main;
-      m.material.color.copy(pal(main)); m.userData.baseColor = m.material.color.clone();
+      const si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight, bones = m.skeleton.bones;
+      m.skeleton.update();
+      for (let v = 0; v < si.count; v++) {
+        let bi = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = sw.getComponent(v, k); if (w > bw) { bw = w; bi = si.getComponent(v, k); } }
+        const bone = bones[bi]; if (bone !== hb && bone !== bb && bone !== pb) continue;
+        m.getVertexPosition(v, _v); m.localToWorld(_v); this.root.worldToLocal(_v);
+        if (bone === hb) top = Math.max(top, _v.y); else if (bone === bb) back = Math.min(back, _v.z); else hip = Math.min(hip, _v.z);
+      }
     }
+    this.shape = {
+      headTop: top > -1e8 ? top - this.rest.head.y : REF.headTop,
+      backDepth: back < 1e8 ? this.rest.back.z - back : REF.backDepth,
+      hipDepth: hip < 1e8 ? this.rest.legs.z - hip : REF.hipDepth,
+    };
   }
   setPart(slot, id) {
+    if (id && !PARTS[id]) id = null;
     const old = this.parts[slot]; if (old) { old.dispose(); delete this.parts[slot]; }
-    if (id) {
-      const p = new PartInstance(this.lib, id, this); this.parts[slot] = p; this.root.add(p.pivot);
-    }
+    if (id) { const p = new PartInstance(this.lib, id, this); this.parts[slot] = p; this.root.add(p.pivot); }
+    this.applyMasks();
+  }
+  applyMasks() {
     const hide = [];
     for (const s of SLOTS) {
       const p = this.parts[s]; if (!p) continue;
-      if (s === 'legs') hide.push(...SLOT_HIDES.legs);
-      if (s === 'head' && p.def.replaceHead) hide.push(...SLOT_HIDES.head);
+      if (s === 'legs') hide.push(...this.def.hides.legs);
+      if (s === 'head' && p.def.replaceHead) hide.push(...this.def.hides.head);
     }
     for (const m of this.meshes) maskBones(m, hide);
     const legs = this.parts.legs; if (legs) legs.measureLegs();
@@ -163,8 +187,8 @@ export class Avatar {
   ids() { const o = {}; for (const s of SLOTS) o[s] = this.parts[s] ? this.parts[s].id : null; return o; }
   play(name, fade = 0.18) {
     const a = this.actions[name]; if (!a) return;
-    if (ONESHOT.has(name)) {
-      a.reset().setEffectiveWeight(1).play(); if (this.cur) a.crossFadeFrom(this.cur, 0.08, false);
+    if (ONESHOT.has(name) && name !== 'crouch') {
+      a.reset().setEffectiveWeight(1).play(); if (this.cur && this.cur !== a) a.crossFadeFrom(this.cur, 0.08, false);
       this.oneShot = { a, name, t: a.getClip().duration / a.timeScale };
       this.cur = a; return;
     }
@@ -184,20 +208,21 @@ export class Avatar {
     this.inner.position.y += (this.innerY + (st.bob || 0) - this.inner.position.y) * Math.min(1, dt * 12);
     this.inner.rotation.x += ((st.lean || 0) - this.inner.rotation.x) * Math.min(1, dt * 8);
     this.root.updateMatrixWorld(true);
-    // part states
-    const ps = st.partState || 'idle';
+    const ps = st.partState || 'idle', sh = this.shape;
+    this.root.getWorldQuaternion(_q2); const rootInv = _q2.invert().clone();
     for (const s of SLOTS) {
       const p = this.parts[s]; if (!p) continue;
       const bone = this.sockets[s];
       bone.getWorldPosition(_v); this.root.worldToLocal(_v);
       const o = p.def.offset;
-      if (s === 'head' && p.def.headTop) { _v.y += 0.18; }
-      if (s === 'tail') { _v.y -= 0.02; }
+      if (s === 'head' && p.def.headTop) _v.y += 0.18 + (sh.headTop - REF.headTop);
+      if (s === 'back') _v.z -= sh.backDepth - REF.backDepth;
+      if (s === 'tail') { _v.y -= 0.02; _v.z -= sh.hipDepth - REF.hipDepth; }
       p.pivot.position.set(_v.x + o[0], _v.y + o[1], _v.z + o[2]);
       if (s === 'legs') p.pivot.position.set(o[0], Math.max(p.legLen, 0.25) + (st.bob || 0) * 0.5, o[2]);
       // follow bone rotation delta for head/back so the graft moves with the body
       if (s === 'head' || s === 'back') {
-        bone.getWorldQuaternion(_q); this.root.getWorldQuaternion(_q2); _q.premultiply(_q2.invert());
+        bone.getWorldQuaternion(_q); _q.premultiply(rootInv);
         _q2.copy(this.rest[s + 'Q']).invert(); _q.multiply(_q2);
         p.pivot.quaternion.slerp(_q, Math.min(1, dt * 20));
       } else p.pivot.quaternion.identity();
@@ -209,11 +234,10 @@ export class Avatar {
       p.play(p.actions[want] ? want : (want === 'sprint' || want === 'climb' || want === 'charge' ? 'move' : 'idle'));
       p.update(dt);
     }
-    if (this.flashT > 0) {
-      this.flashT -= dt;
-      const on = this.flashT > 0;
-      for (const m of this.meshes) m.material.emissive.setRGB(on ? 0.9 : 0, on ? 0.9 : 0, on ? 0.9 : 0);
-    }
+    // emissive: white hit-flash, grey while turned to stone
+    if (this.flashT > 0) this.flashT -= dt;
+    const e = this.flashT > 0 ? 0.9 : st.stone ? 0.22 : 0;
+    if (e !== this.lastE) { this.lastE = e; for (const m of this.mats) if (m.emissive) m.emissive.setRGB(e, e * 0.96, e * 1.04); }
   }
   dispose() { for (const s of SLOTS) if (this.parts[s]) this.parts[s].dispose(); this.root.removeFromParent(); this.mixer.stopAllAction(); }
 }

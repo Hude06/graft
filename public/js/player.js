@@ -32,7 +32,7 @@ export class Player {
     const inDeep = depth > 1.35 && p.y < WATER - 0.6;
     // ---------- input → desired direction ----------
     let wx = inp.wx, wz = inp.wz; const wl = Math.hypot(wx, wz); if (wl > 1) { wx /= wl; wz /= wl; }
-    const legsWolf = this.has('speed'), tailAgile = this.has('agile');
+    const legsWolf = this.has('speed'), tailAgile = this.has('agile'); this.bouncy = this.tier('bounce');
     let speed = RUN * (tailAgile ? 1.15 : 1);
     const wantSprint = inp.sprint && wl > 0.1 && this.stamina > 1 && this.grounded;
     if (wantSprint) { speed = legsWolf ? 13.5 + this.tier('speed') : SPRINT * (tailAgile ? 1.1 : 1); this.stamina -= dt * (legsWolf ? 9 : 22); this.stamDelay = 0.7; }
@@ -100,7 +100,7 @@ export class Player {
         }
       }
     } else if (this.jumpBuf > 0 && (this.grounded || this.coyote > 0)) {
-      v.y = JUMP + (legsWolf ? 1.4 : 0);
+      v.y = JUMP + (legsWolf ? 1.4 : 0) + (this.bouncy ? 2.6 : 0);
       if (legsWolf && this.sprinting) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw); v.x += s * 3; v.z += c * 3; }
       this.jumpBuf = 0; this.leave(); this.game.sound.jump();
     } else if (inp.jump && !this.grounded && this.coyote <= 0 && this.mode !== 'climb') {
@@ -125,10 +125,11 @@ export class Player {
         v.y = Math.max(v.y, -2.1 + this.tier('glide') * 0.25);
         if (wl > 0.1) this.yaw = lerpAngle(this.yaw, Math.atan2(wx, wz), Math.min(1, dt * 2.6));
       } else if (this.has('flutter') && v.y < -3) { v.y = Math.max(v.y, -5.5); }
-    } else if (!this.grounded && this.has('fly') && v.y < -7 && !this.tongue) v.y += (-7 - v.y) * Math.min(1, dt * 4); // wings spread on the way down
+    }
     // ---------- gravity ----------
     if (!this.tongue && this.dash <= 0 && this.mode !== 'climb') v.y -= GRAV * dt * (this.mode === 'glide' ? 0.35 : this.mode === 'fly' ? 0 : 1);
     if (this.dash > 0) v.y = Math.max(v.y - GRAV * dt, -4);
+    if (!this.grounded && this.mode === 'air' && this.has('fly') && !this.tongue && this.dash <= 0) v.y = Math.max(v.y, -7); // dragon wings spread on the way down
     v.y = Math.max(v.y, -38);
     // ---------- integrate with collision ----------
     const steps = Math.max(1, Math.ceil(Math.hypot(v.x, v.y, v.z) * dt / 0.3));
@@ -189,6 +190,11 @@ export class Player {
     if (!climbing) p.y += v.y * dt;
     const g = W.groundAt(p.x, p.z, Math.max(p.y, oy), STEP);
     if (p.y <= g + 0.001 && v.y <= 0.01) {
+      if (v.y < -7.5 && this.bouncy && !this.charging && this.dash <= 0) { // slime legs: spring back up
+        p.y = g + 0.01; v.y = Math.min(19, -v.y * (0.66 + this.bouncy * 0.06)); this.grounded = false; this.coyote = 0; this.airT = 0.25; this.bigJump = true;
+        this.game.fx.goo(p.x, g + 0.2, p.z, 10); this.game.sound.boing(v.y); this.avatar.play('land');
+        return climbing;
+      }
       if (!this.grounded && v.y < -14) { this.game.fx.dust(p.x, g, p.z, 8); this.game.sound.land(-v.y); this.avatar.play('land'); }
       p.y = g; if (v.y < 0) v.y = 0; this.grounded = true; this.coyote = 0.12;
     } else if (p.y < g) { p.y = g; if (v.y < 0) v.y = 0; }

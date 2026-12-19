@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { PixelRenderer } from './render.js';
 import { AssetLib, MODELS } from './assets.js';
 import { Game, newSave } from './game.js';
-import { Avatar, SKINS } from './avatar.js';
+import { Avatar } from './avatar.js';
+import { CHARACTERS, charOf } from './characters.js';
 import { UI } from './ui.js';
 import { Sound } from './sound.js';
 import { Net } from './net.js';
@@ -34,7 +35,7 @@ async function boot() {
     game.build((step) => setLoad(0.8, `${step}…`));
     setLoad(0.92, 'cutting out parts…');
     await new Promise(r => setTimeout(r, 30));
-    ui.makeIcons(lib);
+    ui.makeIcons(lib); ui.makeCharIcons(lib);
     game.bindInput(canvas);
     setupMenu();
     window.__graft = { game, ui, lib, THREE };
@@ -50,21 +51,21 @@ async function boot() {
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  game.update(dt);
-  pr.render(game.scene, game.camera);
   requestAnimationFrame(loop);
+  try { game.update(dt); pr.render(game.scene, game.camera); }
+  catch (e) { if (!loop.failed) { loop.failed = true; console.error(e); ui.toast('Something glitched: ' + e.message, 'bad', 6000); } }
 }
 addEventListener('resize', () => { pr.resize(); game && game.resize(); });
 
 // ---------- menu ----------
 let menuAvatar = null;
 function placeMenuAvatar() {
-  if (!menuAvatar) { menuAvatar = new Avatar(lib, save ? save.skin : 0); game.scene.add(menuAvatar.root); game.menuAvatar = menuAvatar; }
+  if (!menuAvatar) { menuAvatar = new Avatar(lib, save ? save.char : 'stitch'); game.scene.add(menuAvatar.root); game.menuAvatar = menuAvatar; }
   const b = BONFIRES[0];
   menuAvatar.root.visible = true;
   menuAvatar.root.position.set(b.x + 2.2, game.world.height(b.x + 2.2, b.z + 1.2), b.z + 1.2);
   menuAvatar.root.rotation.y = -2.2;
-  menuAvatar.setSkin(save ? save.skin : 0);
+  menuAvatar.setChar(save ? save.char : 'stitch');
   for (const s of ['head', 'back', 'legs', 'tail']) { const id = save && save.equipped[s]; menuAvatar.setPart(s, id && save.parts[id] ? id : null); }
   menuAvatar.base('idle');
 }
@@ -93,23 +94,26 @@ function openPanel(id) { closePanels(); $(id).classList.add('on'); $('#menu').cl
 function setupMenu() {
   // unlock audio on first gesture
   addEventListener('pointerdown', () => { sound.init(); }, { once: false });
-  document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { closePanels(); sound.ui(); });
+  document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { closePanels(); placeMenuAvatar(); sound.ui(); });
   $('#b-continue').onclick = () => startSolo();
   $('#b-new').onclick = () => {
     openPanel('#p-new');
     $('#in-name').value = save ? save.name : randomName();
-    pickSkin(save ? save.skin : 0);
+    for (const s of ['head', 'back', 'legs', 'tail']) menuAvatar.setPart(s, null); // a new body starts bare
+    pickChar(save ? save.char : 'stitch');
     const has = save && (save.level > 1 || Object.keys(save.parts).length);
     $('#new-warn').textContent = has ? `This replaces ${save.name} (level ${save.level}).` : '';
   };
-  $('#swatches').innerHTML = SKINS.map((s, i) => `<button data-i="${i}" title="${s.name}" style="background:${s.main}"></button>`).join('');
-  $('#swatches').querySelectorAll('button').forEach(b => b.onclick = () => pickSkin(+b.dataset.i));
+  document.querySelectorAll('.chars').forEach(el => {
+    el.innerHTML = CHARACTERS.map(c => `<button data-c="${c.id}" title="${c.name}"><img src="${ui.charIcons[c.id]}" alt=""><span>${c.name}</span></button>`).join('');
+    el.querySelectorAll('button').forEach(b => b.onclick = () => pickChar(b.dataset.c));
+  });
   $('#b-create').onclick = () => {
     const name = ($('#in-name').value || '').trim().slice(0, 14) || randomName();
-    save = newSave(name, pendingSkin); game.save = save; persist();
+    save = newSave(name, pendingChar); game.save = save; persist();
     startSolo();
   };
-  $('#b-friends').onclick = () => { openPanel('#p-friends'); $('#net-err').textContent = ''; };
+  $('#b-friends').onclick = () => { openPanel('#p-friends'); $('#net-err').textContent = ''; $('#f-name').value = save ? save.name : randomName(); pickChar(save ? save.char : 'stitch'); };
   $('#b-host').onclick = () => startOnline({ t: 'create' });
   $('#b-join').onclick = () => { const code = $('#in-code').value.trim().toUpperCase(); if (code.length !== 4) { $('#net-err').textContent = 'Codes are 4 letters.'; return; } startOnline({ t: 'join', code }); };
   $('#in-code').addEventListener('keydown', e => { if (e.key === 'Enter') $('#b-join').click(); });
@@ -135,8 +139,14 @@ function setupMenu() {
 }
 let settingsFromPause = false;
 function fillSettings() { $('#s-sens').value = settings.sens; $('#s-invert').checked = settings.invert; $('#s-fov').value = settings.fov; $('#s-pix').value = settings.pix; $('#s-vol').value = settings.vol; $('#s-mus').value = settings.mus; $('#s-shake').checked = !!settings.shake; }
-let pendingSkin = 0;
-function pickSkin(i) { pendingSkin = i; $('#swatches').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.i === i)); if (menuAvatar) menuAvatar.setSkin(i); sound.ui(); }
+let pendingChar = 'stitch';
+function pickChar(id) {
+  pendingChar = charOf(id).id;
+  document.querySelectorAll('.chars button').forEach(b => b.classList.toggle('on', b.dataset.c === pendingChar));
+  document.querySelectorAll('.char-blurb').forEach(p => { p.textContent = charOf(pendingChar).blurb; });
+  if (menuAvatar) menuAvatar.setChar(pendingChar);
+  sound.ui();
+}
 function randomName() { const a = ['Stitch', 'Patch', 'Gristle', 'Seam', 'Knuckle', 'Hinge', 'Sinew', 'Mott', 'Burlap', 'Twine']; return a[Math.floor(Math.random() * a.length)]; }
 function persist() { try { localStorage.setItem('graft.save', JSON.stringify(save)); } catch {} }
 
@@ -155,7 +165,10 @@ function beginPlay(net) {
 function startSolo() { beginPlay(null); }
 async function startOnline(first) {
   $('#net-err').textContent = 'Connecting…';
-  if (!save) save = newSave(randomName());
+  const name = ($('#f-name').value || '').trim().slice(0, 14) || randomName();
+  if (!save) save = newSave(name, pendingChar);
+  else { save.name = name; save.char = pendingChar; }
+  persist();
   const net = new Net();
   try {
     await net.connect({ ...first, name: save.name });

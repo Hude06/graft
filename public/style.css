@@ -26,7 +26,7 @@ kbd { display: inline-block; font-family: inherit; font-size: 0.8em; padding: 0 
 .btn.wide { width: 100%; text-align: center; }
 .btn.dim { opacity: 0.45; pointer-events: none; }
 .btn:disabled { opacity: 0.35; pointer-events: none; }
-.panel { position: absolute; left: clamp(16px, 6vw, 90px); top: 50%; transform: translateY(-50%); width: min(420px, calc(100vw - 32px)); background: var(--night); padding: 22px 24px; box-shadow: inset 0 0 0 var(--px) var(--stone), 8px 8px 0 var(--ink); display: none; }
+.panel { position: absolute; left: clamp(16px, 6vw, 90px); top: 50%; transform: translateY(-50%); width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; background: var(--night); padding: 22px 24px; box-shadow: inset 0 0 0 var(--px) var(--stone), 8px 8px 0 var(--ink); display: none; }
 .panel.on { display: block; }
 .panel h3 { margin: 0 0 14px; font-size: 28px; color: var(--gold); letter-spacing: 0.05em; }
 .panel p { color: var(--bone); line-height: 1.35; margin: 0 0 12px; font-size: 17px; }
@@ -41,9 +41,12 @@ kbd { display: inline-block; font-family: inherit; font-size: 0.8em; padding: 0 
 .row.join input { width: 110px !important; text-transform: uppercase; letter-spacing: 0.3em; text-align: center; }
 .warn { color: var(--ember) !important; font-size: 15px !important; min-height: 1em; }
 .err { color: var(--ember) !important; min-height: 1.2em; }
-.swatches { display: flex; gap: 10px; margin: 6px 0 14px; }
-.swatches button { width: 40px; height: 40px; border: 0; cursor: pointer; box-shadow: inset 0 0 0 3px var(--ink); position: relative; }
-.swatches button.on { box-shadow: inset 0 0 0 3px var(--ink), 0 0 0 3px var(--paper); }
+.chars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 8px; }
+.chars button { appearance: none; border: 0; cursor: pointer; background: var(--night); color: var(--ash); font: inherit; font-size: 14px; padding: 4px 4px 6px; box-shadow: inset 0 0 0 var(--px) var(--dusk); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.chars button img { width: 72px; height: 72px; image-rendering: pixelated; display: block; }
+.chars button:hover { background: var(--dusk); color: var(--paper); }
+.chars button.on { background: var(--dusk); color: var(--paper); box-shadow: inset 0 0 0 var(--px) var(--gold); }
+.char-blurb { min-height: 1.3em; margin: 0 0 12px; color: var(--bone); font-size: 15px; }
 
 /* ---------- loading ---------- */
 #loading { display: none; background: var(--ink); text-align: center; padding-top: 30vh; }

@@ -39,8 +39,9 @@
   <div class="panel" id="p-new">
     <h3>NEW BODY</h3>
     <label>NAME <input id="in-name" maxlength="14" spellcheck="false" autocomplete="off"></label>
-    <label>SKIN</label>
-    <div class="swatches" id="swatches"></div>
+    <label>BODY</label>
+    <div class="chars"></div>
+    <p class="char-blurb"></p>
     <p class="warn" id="new-warn"></p>
     <div class="row"><button class="btn" data-close>BACK</button><button class="btn hot" id="b-create">STITCH ME TOGETHER</button></div>
   </div>
@@ -48,6 +49,10 @@
   <div class="panel" id="p-friends">
     <h3>PLAY WITH FRIENDS</h3>
     <p>Up to 4 players. Everyone brings their own body and progress. Share the room code.</p>
+    <label>NAME <input id="f-name" maxlength="14" spellcheck="false" autocomplete="off"></label>
+    <label>BODY</label>
+    <div class="chars"></div>
+    <p class="char-blurb"></p>
     <button class="btn hot wide" id="b-host">HOST A ROOM</button>
     <div class="row join"><input id="in-code" maxlength="4" placeholder="CODE" spellcheck="false" autocomplete="off"><button class="btn" id="b-join">JOIN</button></div>
     <p class="err" id="net-err"></p>
@@ -69,7 +74,7 @@
   <div class="panel" id="p-credits">
     <h3>CREDITS</h3>
     <p>Game, code, shaders, sound: made for this island.</p>
-    <p>Creatures, nature and ruins: <b>Quaternius</b> (CC0). Base body: "Animated Base Character" by <b>Quaternius</b> (CC-BY 3.0), via Poly Pizza.</p>
+    <p>Creatures, nature and ruins: <b>Quaternius</b> (CC0). Bodies: Grub, Smolder, Clover, Hush and Finn by <b>Quaternius</b> (CC0). Stitch: "Animated Base Character" by <b>Quaternius</b> (CC-BY 3.0). All via Poly Pizza.</p>
     <p>Rendering: three.js. Font: Pixelify Sans.</p>
     <div class="row"><button class="btn" data-close>BACK</button></div>
   </div>

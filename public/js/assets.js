@@ -5,7 +5,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { snapColor } from './render.js';
 
 export const MODELS = [
-  'body', 'frog', 'bat', 'spider', 'stag', 'wolf', 'fish', 'wasp', 'slime', 'dragon', 'goleling',
+  'body', 'orc', 'demon', 'bunny', 'ninja', 'astronaut', 'frog', 'bat', 'spider', 'stag', 'wolf', 'fish', 'wasp', 'slime', 'dragon', 'goleling',
   'trees', 'pines', 'deadtrees', 'rocks', 'rock_large1', 'rock_large2', 'grass', 'grass_tall', 'grass_wispy',
   'flowers', 'flower_group', 'mushroom', 'bush', 'bushes', 'ruins', 'crystal_big', 'crystal', 'log', 'bonfire', 'lilypad', 'fern',
 ];

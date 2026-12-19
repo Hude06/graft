@@ -1,6 +1,6 @@
 // All audio is synthesized. Short, punchy SFX + a slow generative music bed.
 export class Sound {
-  constructor() { this.ctx = null; this.vol = 0.7; this.musicVol = 0.5; this.started = false; }
+  constructor() { this.ctx = null; this.vol = 0.7; this.musicVol = 0.5; this.started = false; this.danger = 0; }
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
@@ -35,6 +35,7 @@ export class Sound {
   jump() { this.tone(this.vary(320), 0.12, { type: 'square', vol: 0.06, slide: 1.8 }); }
   leap(c) { this.tone(this.vary(160), 0.35, { type: 'square', vol: 0.1, slide: 3 + c * 3 }); this.noise(0.25, { vol: 0.12, freq: 600, slide: 3 }); }
   land(v) { this.noise(0.12, { vol: Math.min(0.25, v * 0.01), freq: 300, type: 'lowpass' }); }
+  boing(v) { this.tone(this.vary(140), 0.28, { type: 'sine', vol: 0.14, slide: 2.4 + Math.min(2, v * 0.08) }); this.noise(0.1, { vol: 0.08, freq: 500, type: 'lowpass' }); }
   step() { this.noise(0.05, { vol: 0.04, freq: 900, q: 2 }); }
   swing() { this.noise(0.09, { vol: 0.07, freq: 2400, q: 1.5, slide: 0.5 }); }
   hit(big) { this.noise(0.1, { vol: 0.22, freq: big ? 500 : 900, type: 'lowpass' }); this.tone(this.vary(big ? 90 : 140), 0.12, { type: 'square', vol: 0.12, slide: 0.5 }); }

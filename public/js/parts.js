@@ -26,6 +26,12 @@ export const PARTS = {
     anims: { idle: ['Idle', 1], move: ['Walk', 1.4], sprint: ['Gallop', 1.3], air: ['Gallop_Jump', 0.8] },
     power: 'Hold SHIFT to sprint like a beast. Longer jumps.', stat: 'speed',
   },
+  slime_body: {
+    slot: 'legs', name: 'Slime Blob', from: 'slime', bones: ['Body', 'Head'], anchor: ['Head3'],
+    size: 1.05, rot: [0, 0, 0], offset: [0, 0, 0], legs: true,
+    anims: { idle: ['Idle', 1], move: ['Walk', 1.6], sprint: ['Walk', 2.3], air: ['Jump', 1] },
+    power: 'You bounce. Fall from high up and you spring back higher.', stat: 'bounce',
+  },
   bat_wings: {
     slot: 'back', name: 'Bat Wings', from: 'bat', bones: ['Shoulder.L', 'Shoulder.R'], anchor: ['Shoulder.L', 'Shoulder.R'],
     size: 1.65, rot: [0, 0, 0], offset: [0, 0.05, -0.12], tint: { Main: '#57386a' },
@@ -55,6 +61,12 @@ export const PARTS = {
     size: 0.62, rot: [0, 0, 0], offset: [0, -0.02, 0.04],
     anims: { idle: ['Frog_Idle', 1], ability: ['Frog_Attack', 1.5] },
     power: 'Press Q to fire your tongue and swing to what it hits.', stat: 'tongue',
+  },
+  goleling_head: {
+    slot: 'head', name: 'Stone Skull', from: 'goleling', bones: ['Neck'], anchor: ['Neck'], replaceHead: true,
+    size: 0.66, rot: [0, 0, 0], offset: [0, 0.02, 0.02],
+    anims: { idle: ['Flying_Idle', 0.5], ability: ['Headbutt', 1.4] },
+    power: 'Rock skull: take 30% less damage. Q: turn to stone for a moment.', stat: 'armor',
   },
   wolf_head: {
     slot: 'head', name: 'Wolf Head', from: 'wolf', bones: ['Neck3'], anchor: ['Neck3'], replaceHead: true,

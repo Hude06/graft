@@ -5,7 +5,7 @@ import { mulberry32, clamp } from './noise.js';
 
 // size = longest dimension (m). parts = what you can rip off the corpse.
 export const CREATURES = {
-  slime: { name: 'Slime', model: 'slime', size: 1.0, hp: 22, dmg: 6, speed: 2.6, xp: 8, aggro: 9, range: 1.3, r: 0.5, hop: true, parts: [], clips: { idle: 'Idle', move: 'Walk', attack: 'Bite_Front', hit: 'HitRecieve', die: 'Death' } },
+  slime: { name: 'Slime', model: 'slime', size: 1.0, hp: 22, dmg: 6, speed: 2.6, xp: 8, aggro: 9, range: 1.3, r: 0.5, hop: true, parts: ['slime_body'], clips: { idle: 'Idle', move: 'Walk', attack: 'Bite_Front', hit: 'HitRecieve', die: 'Death' } },
   frog: { name: 'Frog', model: 'frog', size: 1.25, hp: 30, dmg: 8, speed: 4.2, xp: 14, aggro: 8, range: 1.6, r: 0.55, hop: true, parts: ['frog_legs', 'frog_head'], clips: { idle: 'Frog_Idle', move: 'Frog_Jump', attack: 'Frog_Attack', die: 'Frog_Death' } },
   wasp: { name: 'Wasp', model: 'wasp', size: 1.15, hp: 26, dmg: 9, speed: 5.2, xp: 16, aggro: 13, range: 1.7, r: 0.5, fly: 2.2, parts: ['wasp_wings', 'wasp_sting'], clips: { idle: 'Wasp_Flying', move: 'Wasp_Flying', attack: 'Wasp_Attack', die: 'Wasp_Death' } },
   stag: { name: 'Stag', model: 'stag', size: 2.6, hp: 90, dmg: 16, speed: 7, xp: 45, aggro: 0, range: 2.3, r: 0.9, neutral: true, parts: ['stag_antlers'], clips: { idle: 'Idle', walk: 'Walk', move: 'Gallop', attack: 'Attack_Headbutt', hit: 'Idle_HitReact_Left', die: 'Death' } },
@@ -13,7 +13,7 @@ export const CREATURES = {
   spider: { name: 'Spider', model: 'spider', size: 2.1, hp: 65, dmg: 14, speed: 5.6, xp: 34, aggro: 12, range: 2.0, r: 0.9, parts: ['spider_legs'], clips: { idle: 'Spider_Idle', move: 'Spider_Walk', attack: 'Spider_Attack', die: 'Spider_Death' } },
   bat: { name: 'Bat', model: 'bat', size: 1.4, hp: 24, dmg: 8, speed: 6.2, xp: 18, aggro: 14, range: 1.6, r: 0.5, fly: 3.0, parts: ['bat_wings'], clips: { idle: 'Bat_Flying', move: 'Bat_Flying', attack: 'Bat_Attack', hit: 'Bat_Hit', die: 'Bat_Death' } },
   fish: { name: 'Fish', model: 'fish', size: 0.9, hp: 14, dmg: 0, speed: 3.6, xp: 10, aggro: 0, range: 0, r: 0.4, swim: true, timid: true, parts: ['fish_tail'], clips: { idle: 'Swim', move: 'Swim' } },
-  goleling: { name: 'Goleling', model: 'goleling', size: 1.6, hp: 50, dmg: 13, speed: 5.5, xp: 32, aggro: 15, range: 1.8, r: 0.6, fly: 2.6, parts: [], clips: { idle: 'Flying_Idle', move: 'Fast_Flying', attack: 'Headbutt', hit: 'HitReact', die: 'Death' } },
+  goleling: { name: 'Goleling', model: 'goleling', size: 1.6, hp: 50, dmg: 13, speed: 5.5, xp: 32, aggro: 15, range: 1.8, r: 0.6, fly: 2.6, parts: ['goleling_head'], clips: { idle: 'Flying_Idle', move: 'Fast_Flying', attack: 'Headbutt', hit: 'HitReact', die: 'Death' } },
   dragon: { name: 'The Maw Wyrm', model: 'dragon', size: 9, hp: 1400, dmg: 22, speed: 9, xp: 600, aggro: 60, range: 4.5, r: 2.6, fly: 11, boss: true, parts: ['dragon_wings'], clips: { idle: 'Flying_Idle', move: 'Fast_Flying', attack: 'Headbutt', hit: 'HitReact', die: 'Death' } },
 };
 export const TYPES = Object.keys(CREATURES);
@@ -86,7 +86,7 @@ export class Creature {
     const def = this.def, W = this.game.world;
     if (this.dead) return;
     this.t -= dt; this.cool -= dt; this.stun -= dt;
-    if (this.poison > 0) { this.poison -= dt; this.poisonTick = (this.poisonTick || 0) - dt; if (this.poisonTick <= 0) { this.poisonTick = 0.6; this.game.hostDamage(this, 3 + this.game.lvlOf(this.poisonBy) * 0.6, this.poisonBy, { poison: true }); if (this.dead) return; } }
+    if (this.poison > 0) { this.poison -= dt; this.poisonTick = (this.poisonTick || 0) - dt; if (this.poisonTick <= 0) { this.poisonTick = 0.6; this.game.hostDamage(this, Math.round(3 + this.game.lvlOf(this.poisonBy) * 0.6), this.poisonBy, { dot: true }); if (this.dead) return; } }
     // pick target
     let best = null, bd = 1e9;
     for (const p of players) {
@@ -185,8 +185,7 @@ export class Creature {
     if (this.dead) {
       this.deadT += dt;
       // corpse sinks once picked clean / after a while
-      const gone = this.deadT > 45 || (this.def.parts.length && this.ripped.size >= 1 && this.deadT > 4 && this.allRipped);
-      if (gone) this.root.position.y -= Math.min(2, (this.deadT - 44) * 0.5);
+      if (this.deadT > 44) this.root.position.y -= Math.min(2, (this.deadT - 44) * 0.5);
     }
   }
   die() {
@@ -197,7 +196,7 @@ export class Creature {
     const a = this.actions.die; if (a) { a.reset().play(); this.cur = a; }
   }
   revive(x, z) {
-    this.dead = false; this.hp = this.maxHp; this.ripped.clear(); this.allRipped = false; this.provoked = false; this.poison = 0;
+    this.dead = false; this.hp = this.maxHp; this.ripped.clear(); this.provoked = false; this.poison = 0;
     this.pos.set(x, this.game.world.height(x, z), z); this.np.copy(this.pos); this.state = 'idle';
     if (this.actions.die) this.actions.die.stop();
     this.cur = null; this.play('idle'); this.root.visible = true;

@@ -1,7 +1,8 @@
 // DOM UI: HUD, graft screen, map, bonfire travel, toasts, banners.
 import * as THREE from 'three';
 import { PARTS, SLOTS, SLOT_NAMES, TIER_NAMES, partLabel } from './parts.js';
-import { PartInstance, skinnedBox } from './avatar.js';
+import { PartInstance, Avatar, skinnedBox } from './avatar.js';
+import { CHARACTERS } from './characters.js';
 import { PALETTE } from './render.js';
 import { BONFIRES, SHRINES, P } from './world.js';
 import { xpNeed } from './game.js';
@@ -9,21 +10,40 @@ import { xpNeed } from './game.js';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PAL_RGB = PALETTE.map(h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
-const ABILITY_KEY = { jump: 'HOLD SPACE', climb: 'WALK INTO WALLS', speed: 'SHIFT', glide: 'HOLD SPACE (AIR)', flutter: 'SPACE (AIR)', fly: 'HOLD SPACE (AIR)', charge: 'Q', tongue: 'Q', bite: 'Q', swim: 'PASSIVE', poison: 'PASSIVE', agile: 'PASSIVE' };
+const ABILITY_KEY = { jump: 'HOLD SPACE', climb: 'WALK INTO WALLS', speed: 'SHIFT', glide: 'HOLD SPACE (AIR)', flutter: 'SPACE (AIR)', fly: 'HOLD SPACE (AIR)', charge: 'Q', tongue: 'Q', bite: 'Q', swim: 'PASSIVE', poison: 'PASSIVE', agile: 'PASSIVE', bounce: 'LAND HARD', armor: 'PASSIVE · Q' };
 
 export class UI {
   constructor() {
     this.icons = {}; this.toasts = $('#toasts'); this.open = null; this.lastZone = null; this.zoneT = 0;
   }
-  // render a pixel icon for every part (real ripped meshes)
-  makeIcons(lib) {
+  // one offscreen renderer for pixel icons (parts + character portraits)
+  iconRig(size) {
     const r = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true });
-    r.setPixelRatio(1); r.setSize(48, 48); r.outputColorSpace = THREE.SRGBColorSpace;
+    r.setPixelRatio(1); r.setSize(size, size); r.outputColorSpace = THREE.SRGBColorSpace;
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7f88, 2.6)); const d = new THREE.DirectionalLight(0xffffff, 3.2); d.position.set(2, 3, 4); scene.add(d);
-    const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
-    const fake = { lib };
-    const c2 = document.createElement('canvas'); c2.width = c2.height = 48; const g = c2.getContext('2d', { willReadFrequently: true });
+    const c2 = document.createElement('canvas'); c2.width = c2.height = size; const g = c2.getContext('2d', { willReadFrequently: true });
+    const snap = (cam) => {
+      r.render(scene, cam);
+      g.clearRect(0, 0, size, size); g.drawImage(r.domElement, 0, 0);
+      const D = g.getImageData(0, 0, size, size).data;
+      for (let i = 0; i < D.length; i += 4) {
+        if (D[i + 3] < 100) { D[i + 3] = 0; continue; }
+        let best = 0, bd = 1e9; for (let k = 0; k < PAL_RGB.length; k++) { const q = PAL_RGB[k]; const dd = (q[0] - D[i]) ** 2 * 0.3 + (q[1] - D[i + 1]) ** 2 * 0.59 + (q[2] - D[i + 2]) ** 2 * 0.11; if (dd < bd) { bd = dd; best = k; } }
+        D[i] = PAL_RGB[best][0]; D[i + 1] = PAL_RGB[best][1]; D[i + 2] = PAL_RGB[best][2]; D[i + 3] = 255;
+      }
+      // 1px dark outline
+      const out = new Uint8ClampedArray(D), m = size - 1;
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { const i = (y * size + x) * 4; if (D[i + 3]) continue; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx > m || yy > m) continue; if (D[(yy * size + xx) * 4 + 3]) { out[i] = 18; out[i + 1] = 14; out[i + 2] = 22; out[i + 3] = 255; break; } } }
+      g.putImageData(new ImageData(out, size, size), 0, 0);
+      return c2.toDataURL();
+    };
+    return { scene, snap, done: () => { r.dispose(); r.forceContextLoss && r.forceContextLoss(); } };
+  }
+  // render a pixel icon for every part (real ripped meshes)
+  makeIcons(lib) {
+    const { scene, snap, done } = this.iconRig(48);
+    const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 100), fake = { lib };
     for (const id of Object.keys(PARTS)) {
       const p = new PartInstance(lib, id, fake); scene.add(p.pivot);
       p.pivot.rotation.y = PARTS[id].slot === 'back' ? Math.PI * 0.85 : PARTS[id].slot === 'tail' ? Math.PI * 0.6 : 0.6;
@@ -31,22 +51,24 @@ export class UI {
       const box = skinnedBox(p.pivot); const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
       const R = s.length() * 0.5, dir = new THREE.Vector3(0.32, 0.26, 1).normalize();
       cam.position.copy(c).addScaledVector(dir, R / Math.sin(THREE.MathUtils.degToRad(15)) * 0.92); cam.lookAt(c);
-      r.render(scene, cam);
-      g.clearRect(0, 0, 48, 48); g.drawImage(r.domElement, 0, 0);
-      const img = g.getImageData(0, 0, 48, 48), D = img.data;
-      for (let i = 0; i < D.length; i += 4) {
-        if (D[i + 3] < 100) { D[i + 3] = 0; continue; }
-        let best = 0, bd = 1e9; for (let k = 0; k < PAL_RGB.length; k++) { const q = PAL_RGB[k]; const dd = (q[0] - D[i]) ** 2 * 0.3 + (q[1] - D[i + 1]) ** 2 * 0.59 + (q[2] - D[i + 2]) ** 2 * 0.11; if (dd < bd) { bd = dd; best = k; } }
-        D[i] = PAL_RGB[best][0]; D[i + 1] = PAL_RGB[best][1]; D[i + 2] = PAL_RGB[best][2]; D[i + 3] = 255;
-      }
-      // 1px dark outline
-      const out = new Uint8ClampedArray(D);
-      for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) { const i = (y * 48 + x) * 4; if (D[i + 3]) continue; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx > 47 || yy > 47) continue; if (D[(yy * 48 + xx) * 4 + 3]) { out[i] = 18; out[i + 1] = 14; out[i + 2] = 22; out[i + 3] = 255; break; } } }
-      g.putImageData(new ImageData(out, 48, 48), 0, 0);
-      this.icons[id] = c2.toDataURL();
+      this.icons[id] = snap(cam);
       p.dispose(); scene.remove(p.pivot);
     }
-    r.dispose(); r.forceContextLoss && r.forceContextLoss();
+    done();
+  }
+  // full-body portrait of every playable character
+  makeCharIcons(lib) {
+    const { scene, snap, done } = this.iconRig(72);
+    const cam = new THREE.PerspectiveCamera(26, 1, 0.01, 100);
+    this.charIcons = {};
+    for (const ch of CHARACTERS) {
+      const av = new Avatar(lib, ch.id); scene.add(av.root);
+      av.root.rotation.y = 0.45; av.update(0.016, {});
+      cam.position.set(0, 1.05, 4.3); cam.lookAt(0, 0.88, 0);
+      this.charIcons[ch.id] = snap(cam);
+      av.dispose();
+    }
+    done();
   }
   icon(id, cls = '') { return id ? `<img class="picon ${cls}" src="${this.icons[id]}" alt="">` : `<span class="picon empty ${cls}"></span>`; }
   show(screen) {
@@ -141,7 +163,7 @@ export class UI {
     }).join('') + `<p class="graft-foot">${owned.length}/${Object.keys(PARTS).length} parts collected · rip duplicates to upgrade I → II → III</p>`;
     el.querySelectorAll('button.card').forEach(b => b.onclick = () => { game.graft(b.dataset.slot, b.dataset.id || null); this.renderGraft(game); game.sound.ui(); });
   }
-  sourceName(id) { return { frog: 'frog', spider: 'spider', wolf: 'wolf', bat: 'bat', wasp: 'wasp', dragon: '???', stag: 'stag', fish: 'fish' }[PARTS[id].from]; }
+  sourceName(id) { return { frog: 'frog', spider: 'spider', wolf: 'wolf', bat: 'bat', wasp: 'wasp', dragon: '???', stag: 'stag', fish: 'fish', slime: 'slime', goleling: 'goleling' }[PARTS[id].from]; }
 
   // ---------- map ----------
   toggleMap(game) { if (this.open === 'map') { this.closeOverlay(); game.lock(); } else { this.openOverlay('map'); this.travelFrom = null; this.drawMap(game); } }

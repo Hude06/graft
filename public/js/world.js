@@ -476,6 +476,7 @@ export class World {
     for (let i = 0; i < 2400; i++) {
       const x = (r() - 0.5) * 480, z = (r() - 0.5) * 480;
       const h = this.height(x, z); if (h < WATER - 1) continue;
+      if (Math.hypot(x - P.ring.x, z - (P.ring.z - P.ring.r - 6)) < 10 || SHRINES.some(s => Math.hypot(x - s.x, z - s.z) < 10) || BONFIRES.some(b => Math.hypot(x - b.x, z - b.z) < 6)) continue;
       const n = this.normal(x, z);
       if (n.y < 0.75 && n.y > 0.35 && r() < 0.08) {
         const s = 0.5 + r() * 0.6; this.addInstance(r() < 0.5 ? 'rock_large1' : 'rock_large2', null, x, h - 1.5 * s, z, r() * 6.28, s);
@@ -522,7 +523,6 @@ export class World {
     this.waterMat.uniforms.time.value = t;
     this.sun.position.set(focus.x + this.sunDir.x * 100, focus.y + this.sunDir.y * 100, focus.z + this.sunDir.z * 100);
     this.sun.target.position.copy(focus);
-    // snap shadow camera to texels to avoid shimmering
     this.sky.position.copy(focus);
     for (const c of this.clouds) { c.position.x += c.userData.v * dt; if (c.position.x > 480) c.position.x = -480; }
   }

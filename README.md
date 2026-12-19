@@ -20,7 +20,7 @@ npm start          # http://localhost:3000  (PORT env to change)
 | Space | jump · hold for leg/wing powers |
 | Shift | sprint |
 | Click | punch |
-| Q / right-click | head power (tongue, bite/howl, charge) |
+| Q / right-click | head power (tongue, howl, charge, stone) |
 | E (hold) | rip a part off a body · interact |
 | Tab | graft screen (swap parts) |
 | M | map · fast travel between lit bonfires |
@@ -37,17 +37,23 @@ Play with friends → Host gives a 4-letter code and a `/?room=CODE` invite link
 | Head | Frog Head | tongue grapple |
 | Head | Wolf Head | bite damage, howl scares small monsters |
 | Head | Stag Antlers | charge, smashes boulders |
+| Head | Stone Skull | 30% less damage; Q turns you to stone for a moment |
 | Back | Bat Wings | glide |
 | Back | Wasp Wings | 3 air flutters |
 | Back | Dragon Wings | real flight (boss drop) |
 | Legs | Frog Legs | charged super-leap |
 | Legs | Spider Legs | walk up cliffs |
 | Legs | Wolf Legs | fast sprint |
+| Legs | Slime Blob | bounce; falls spring you back up |
 | Tail | Fish Tail | fast swimming, no drowning |
 | Tail | Wasp Sting | poison punches |
 | Tail | Wolf Tail | stamina regen |
 
-Rip the same part again to level it up (I → II → III).
+Every monster can be ripped. Rip the same part again to level it up (I → II → III). Corpses you can still rip glint gold.
+
+## Bodies
+
+Pick one of six characters for a new body, or in the Play With Friends panel (you can switch there without losing progress). They are Stitch (the mannequin), Grub (orc), Smolder (demon), Clover (bunny), Hush (ninja) and Finn (astronaut). Every part grafts onto every body.
 
 ## Tech
 
@@ -60,5 +66,6 @@ Rip the same part again to level it up (I → II → III).
 ## Credits
 
 - Creatures, nature and ruins: [Quaternius](https://quaternius.com) (CC0), via poly.pizza.
-- Base character: "Animated Base Character" by Quaternius (CC-BY 3.0), via poly.pizza.
+- Stitch: "Animated Base Character" by Quaternius (CC-BY 3.0), via poly.pizza.
+- Grub, Smolder, Clover, Hush, Finn: Quaternius (CC0), via poly.pizza.
 - Font: Pixelify Sans (OFL).

@@ -14,7 +14,7 @@ export class Net {
         if (m.t === 'pong') { this.ping = Date.now() - m.c; return; }
         for (const h of this.handlers) h(m);
       };
-      ws.onclose = () => { clearTimeout(to); if (!this.closed) for (const h of this.handlers) h({ t: 'disconnected' }); reject(new Error('Connection closed.')); };
+      ws.onclose = () => { clearTimeout(to); clearInterval(this.pingT); if (!this.closed) for (const h of this.handlers) h({ t: 'disconnected' }); reject(new Error('Connection closed.')); };
       ws.onerror = () => {};
       this.pingT = setInterval(() => this.send({ t: 'ping', c: Date.now() }), 3000);
     });
