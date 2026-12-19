@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GRAFT</title>
+<meta name="description" content="Rip limbs off monsters. Stitch them onto yourself. A co-op open-world game in your browser.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'><rect width='8' height='8' fill='%23241e2b'/><rect x='1' y='3' width='6' height='2' fill='%23f1ead2'/><rect x='2' y='2' width='1' height='4' fill='%23b34a37'/><rect x='5' y='2' width='1' height='4' fill='%23b34a37'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js","three/addons/":"/vendor/addons/"}}</script>
+</head>
+<body data-screen="loading">
+<canvas id="c"></canvas>
+
+<!-- loading -->
+<div id="loading" class="screen on">
+  <div class="logo">GRAFT</div>
+  <div class="bar"><i id="load-fill"></i></div>
+  <p id="load-txt">digging up bodies…</p>
+</div>
+
+<!-- main menu -->
+<div id="menu" class="screen">
+  <div class="menu-col">
+    <div class="logo">GRAFT</div>
+    <p class="tag">Rip it off. Stitch it on.</p>
+    <div class="menu-btns">
+      <button class="btn big" id="b-continue">CONTINUE</button>
+      <button class="btn" id="b-new">NEW BODY</button>
+      <button class="btn" id="b-friends">PLAY WITH FRIENDS</button>
+      <button class="btn" id="b-settings">SETTINGS</button>
+      <button class="btn" id="b-credits">CREDITS</button>
+    </div>
+    <p class="save-line" id="save-line"></p>
+  </div>
+
+  <div class="panel" id="p-new">
+    <h3>NEW BODY</h3>
+    <label>NAME <input id="in-name" maxlength="14" spellcheck="false" autocomplete="off"></label>
+    <label>SKIN</label>
+    <div class="swatches" id="swatches"></div>
+    <p class="warn" id="new-warn"></p>
+    <div class="row"><button class="btn" data-close>BACK</button><button class="btn hot" id="b-create">STITCH ME TOGETHER</button></div>
+  </div>
+
+  <div class="panel" id="p-friends">
+    <h3>PLAY WITH FRIENDS</h3>
+    <p>Up to 4 players. Everyone brings their own body and progress. Share the room code.</p>
+    <button class="btn hot wide" id="b-host">HOST A ROOM</button>
+    <div class="row join"><input id="in-code" maxlength="4" placeholder="CODE" spellcheck="false" autocomplete="off"><button class="btn" id="b-join">JOIN</button></div>
+    <p class="err" id="net-err"></p>
+    <div class="row"><button class="btn" data-close>BACK</button></div>
+  </div>
+
+  <div class="panel" id="p-settings">
+    <h3>SETTINGS</h3>
+    <label>MOUSE <input type="range" id="s-sens" min="0.3" max="2.5" step="0.05"></label>
+    <label class="chk"><input type="checkbox" id="s-invert"> INVERT LOOK</label>
+    <label>FIELD OF VIEW <input type="range" id="s-fov" min="50" max="85" step="1"></label>
+    <label>PIXEL SIZE <select id="s-pix"><option value="240">chunky</option><option value="300">classic</option><option value="380">fine</option></select></label>
+    <label>VOLUME <input type="range" id="s-vol" min="0" max="1" step="0.05"></label>
+    <label>MUSIC <input type="range" id="s-mus" min="0" max="1" step="0.05"></label>
+    <label class="chk"><input type="checkbox" id="s-shake"> SCREEN SHAKE</label>
+    <div class="row"><button class="btn" data-close>DONE</button></div>
+  </div>
+
+  <div class="panel" id="p-credits">
+    <h3>CREDITS</h3>
+    <p>Game, code, shaders, sound: made for this island.</p>
+    <p>Creatures, nature and ruins: <b>Quaternius</b> (CC0). Base body: "Animated Base Character" by <b>Quaternius</b> (CC-BY 3.0), via Poly Pizza.</p>
+    <p>Rendering: three.js. Font: Pixelify Sans.</p>
+    <div class="row"><button class="btn" data-close>BACK</button></div>
+  </div>
+</div>
+
+<!-- in-game HUD -->
+<div id="hud" class="screen">
+  <div id="stats">
+    <div class="lvl"><small>LV</small><b id="lvl">1</b></div>
+    <div class="bars">
+      <div class="bar hp"><i id="hp-fill"></i><span id="hp-txt"></span></div>
+      <div class="bar st" id="st-bar"><i id="st-fill"></i></div>
+      <div class="bar xp"><i id="xp-fill"></i></div>
+    </div>
+  </div>
+  <div id="room-tag"></div>
+  <div id="objective"></div>
+  <div id="zone"></div>
+  <div id="slots"></div>
+  <div id="prompt"></div>
+  <div id="cross"></div>
+  <div id="charge"></div>
+  <div id="bossbar"><b id="boss-name"></b><div class="bar"><i id="boss-fill"></i></div></div>
+  <div id="banner"></div>
+  <div id="partget"></div>
+  <div id="death"></div>
+
+  <div id="graft" class="overlay">
+    <div class="ov-head"><h3>GRAFT</h3><span>click a part to stitch it on · <kbd>TAB</kbd> close</span></div>
+    <div id="graft-body"></div>
+  </div>
+  <div id="map" class="overlay">
+    <div class="ov-head"><h3>THE ISLAND</h3><span><kbd>M</kbd> close</span></div>
+    <div class="map-wrap"><canvas id="map-canvas" width="512" height="512"></canvas><div id="map-travel"></div></div>
+  </div>
+  <div id="pause" class="overlay">
+    <div class="pause-box">
+      <h3>PAUSED</h3>
+      <button class="btn big hot" id="b-resume">CLICK TO PLAY</button>
+      <div id="room-box"><p>ROOM <b id="room-code"></b></p><button class="btn small" id="b-copy">COPY INVITE LINK</button><ul id="roster"></ul></div>
+      <div class="controls">
+        <p><kbd>WASD</kbd> move</p><p><kbd>SPACE</kbd> jump · legs/wings</p><p><kbd>SHIFT</kbd> sprint</p>
+        <p><kbd>CLICK</kbd> punch</p><p><kbd>Q</kbd> / <kbd>R-CLICK</kbd> head power</p><p><kbd>E</kbd> rip · interact</p>
+        <p><kbd>TAB</kbd> graft</p><p><kbd>M</kbd> map</p><p><kbd>WHEEL</kbd> zoom</p>
+      </div>
+      <div class="row"><button class="btn" id="b-psettings">SETTINGS</button><button class="btn" id="b-quit">SAVE &amp; QUIT</button></div>
+    </div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

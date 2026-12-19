@@ -1,0 +1,15 @@
+{
+  "name": "graft",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "GRAFT: rip limbs off monsters, stitch them onto yourself. Co-op open-world browser game.",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js"
+  },
+  "dependencies": {
+    "three": "0.169.0",
+    "ws": "8.18.0"
+  }
+}
