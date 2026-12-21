@@ -93,6 +93,7 @@ export const PARTS = {
     power: 'Balance: +15% move speed, faster stamina regen.', stat: 'agile',
   },
 };
+Object.setPrototypeOf(PARTS, null);
 
 // Tier bonuses: harvesting a part you own upgrades it (I → II → III).
 export const TIER_NAMES = ['', 'I', 'II', 'III'];

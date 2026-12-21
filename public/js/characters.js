@@ -1,35 +1,27 @@
-// Playable bodies. Each is a real rigged model; parts graft onto its bones.
+// Playable bodies. Each is a real rigged model; the parts you eat grow on its bones.
 // clips: avatar state → clip name in that model. sockets: where each slot attaches.
 // hides: bone subtrees masked away when a part replaces them. hideMeshes: held props we drop.
 
-const STITCH_CLIPS = {
-  idle: 'Idle_Loop', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop', sprint: 'Sprint_Loop', jumpStart: 'Jump_Start', air: 'Jump_Loop',
-  land: 'Jump_Land', punch: 'Punch_Jab', punch2: 'Punch_Cross', hit: 'Hit_Chest', death: 'Death01', swim: 'Swim_Fwd_Loop',
-  swimIdle: 'Swim_Idle_Loop', rip: 'PickUp_Table', crouch: 'Crouch_Idle_Loop', dance: 'Dance_Loop', glide: 'Jump_Loop',
+// KayKit Adventurers rig (Kay Lousberg, CC0): big heads, stubby legs, all four share one skeleton
+const K_CLIPS = {
+  idle: 'Unarmed_Idle', walk: 'Walking_A', run: 'Running_A', sprint: 'Running_A', jumpStart: 'Jump_Start', air: 'Jump_Idle',
+  land: 'Jump_Land', punch: 'Unarmed_Melee_Attack_Punch_A', punch2: 'Unarmed_Melee_Attack_Punch_B', hit: 'Hit_A', death: 'Death_A',
+  swim: 'Walking_A', swimIdle: 'Idle', rip: 'PickUp', crouch: 'Jump_Idle', dance: 'Cheer', glide: 'Jump_Idle', sit: 'Sit_Chair_Idle', interact: 'Interact', throw: 'Throw',
 };
-// Quaternius character rig (Orc, Demon, Bunny, Ninja, Astronaut share it)
-const Q_CLIPS = {
-  idle: 'Idle', walk: 'Walk', run: 'Run', sprint: 'Run', jumpStart: 'Jump', air: 'Jump_Idle', land: 'Jump_Land',
-  punch: 'Punch', punch2: 'Punch', hit: 'HitReact', death: 'Death', swim: 'Walk', swimIdle: 'Idle', rip: 'Duck',
-  crouch: 'Duck', dance: 'Wave', glide: 'Jump_Idle',
-};
-const Q_SOCKETS = { head: 'Head', back: 'Torso', legs: 'Hips', tail: 'Hips' };
-const Q_HIDES = { head: ['Head'], legs: ['UpperLeg.L', 'UpperLeg.R', 'Foot.L', 'Foot.R'] };
+const K_RATES = { run: 1.6, walk: 1.2 };   // short legs: play the strides faster so feet don't skate
+const K_ARMS = [['upperarm.l', 'lowerarm.l', 'wrist.l'], ['upperarm.r', 'lowerarm.r', 'wrist.r']];
+const K_SOCKETS = { head: 'head', back: 'chest', legs: 'hips', tail: 'hips' };
+const K_HIDES = { head: ['head'], legs: ['upperleg.l', 'upperleg.r'] };
+const chef = (id, name, blurb, apron, extra = {}) => ({
+  id, name, model: 'chefs/' + id, blurb, facing: 0, height: 1.6, clips: K_CLIPS, rates: K_RATES, arms: K_ARMS, sockets: K_SOCKETS, hides: K_HIDES, apron, ...extra,
+});
 
 export const CHARACTERS = [
-  {
-    id: 'stitch', name: 'Stitch', model: 'body', blurb: 'A mannequin with too many seams. Takes a graft well.',
-    facing: Math.PI, height: 1.75, clips: STITCH_CLIPS,
-    sockets: { head: 'DEF-head', back: 'DEF-spine.003', legs: 'DEF-hips', tail: 'DEF-hips' },
-    hides: { head: ['DEF-head'], legs: ['DEF-thigh.L', 'DEF-thigh.R'] },
-    colors: { M_Main: '#d6cdb3', M_Joints: '#3b3342' },
-  },
-  { id: 'orc', name: 'Grub', model: 'orc', blurb: 'An orc who lost an argument with a frog.', facing: 0, height: 1.7, clips: Q_CLIPS, sockets: Q_SOCKETS, hides: Q_HIDES, hideMeshes: ['Orc_Weapon'] },
-  { id: 'demon', name: 'Smolder', model: 'demon', blurb: 'Small, blue, and furious about it.', facing: 0, height: 1.6, clips: Q_CLIPS, sockets: Q_SOCKETS, hides: Q_HIDES },
-  { id: 'bunny', name: 'Clover', model: 'bunny', blurb: 'Ears first. Questions never.', facing: 0, height: 1.8, clips: Q_CLIPS, sockets: Q_SOCKETS, hides: Q_HIDES, hideMeshes: ['Carrot'] },
-  { id: 'ninja', name: 'Hush', model: 'ninja', blurb: 'Very quiet. Very stitched.', facing: 0, height: 1.65, clips: Q_CLIPS, sockets: Q_SOCKETS, hides: Q_HIDES },
-  { id: 'astronaut', name: 'Finn', model: 'astronaut', blurb: 'Crash-landed. Suit is mostly patches now.', facing: 0, height: 1.7, clips: Q_CLIPS, sockets: Q_SOCKETS, hides: Q_HIDES, hideMeshes: ['Pistol'] },
+  chef('knight', 'Sir Loin', 'Polishes the pans like armour. Burns the toast anyway.', '#3f6fb5'),
+  chef('barbarian', 'Brisket', 'Tenderises meat with his forehead.', '#c0453a'),
+  chef('mage', 'Saffron', 'Can summon fire. Uses it exclusively for searing.', '#7d5bb0'),
+  chef('rogue', 'Pepper', 'Steals ingredients from the monsters that were going to eat her.', '#4f9a5a'),
 ];
 export const CHAR_IDS = CHARACTERS.map(c => c.id);
-// old saves stored a skin index; everything maps to a valid character id
+// old saves stored a skin index or a retired body; everything maps to a valid chef
 export const charOf = (id) => CHARACTERS.find(c => c.id === id) || CHARACTERS[0];

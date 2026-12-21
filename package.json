@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "GRAFT: rip limbs off monsters, stitch them onto yourself. Co-op open-world browser game.",
+  "description": "GRAFT: hunt monsters, cook them in your diner, eat the leftovers to grow their parts. Co-op open-world browser game.",
   "scripts": {
     "start": "node server/server.js",
     "dev": "node --watch server/server.js"

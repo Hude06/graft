@@ -37,6 +37,26 @@ export class Sound {
   land(v) { this.noise(0.12, { vol: Math.min(0.25, v * 0.01), freq: 300, type: 'lowpass' }); }
   boing(v) { this.tone(this.vary(140), 0.28, { type: 'sine', vol: 0.14, slide: 2.4 + Math.min(2, v * 0.08) }); this.noise(0.1, { vol: 0.08, freq: 500, type: 'lowpass' }); }
   step() { this.noise(0.05, { vol: 0.04, freq: 900, q: 2 }); }
+  chop() { this.noise(0.045, { vol: 0.14, freq: this.vary(2400), q: 3 }); this.tone(this.vary(320), 0.05, { type: 'square', vol: 0.03 }); }
+  wash() { this.noise(0.18, { vol: 0.07, freq: this.vary(1500), q: 0.7, slide: 0.7 }); this.tone(this.vary(900), 0.06, { type: 'sine', vol: 0.03, slide: 1.4 }); }
+  stir() { this.noise(0.22, { vol: 0.05, freq: this.vary(500), q: 1.2, type: 'lowpass' }); this.tone(this.vary(120), 0.1, { type: 'sine', vol: 0.04 }); }
+  pick() { this.noise(0.08, { vol: 0.1, freq: 1800, q: 1.5, slide: 0.5 }); this.tone(this.vary(700), 0.08, { type: 'triangle', vol: 0.08, slide: 1.6 }); }
+  roll() { this.noise(0.22, { vol: 0.09, freq: 700, q: 0.8, slide: 0.5 }); this.tone(this.vary(180), 0.12, { type: 'square', vol: 0.04, slide: 0.6 }); }
+  bell() { [0, 0.5].forEach(d => { this.tone(988, 1.4, { type: 'triangle', vol: 0.12, delay: d, attack: 0.002 }); this.tone(1976, 0.9, { type: 'sine', vol: 0.05, delay: d }); this.tone(1318, 1.1, { type: 'sine', vol: 0.04, delay: d }); }); }
+  // the coin climbs with the combo: a streak sounds like a streak
+  coin(combo = 0) { const k = Math.pow(2, Math.min(12, combo) / 12); this.tone(1318 * k, 0.06, { type: 'square', vol: 0.05 }); this.tone(1760 * k, 0.16, { type: 'square', vol: 0.05, delay: 0.06 }); if (combo >= 5) this.tone(2637 * k, 0.2, { type: 'triangle', vol: 0.04, delay: 0.12 }); }
+  goldZone() { this.tone(2093, 0.07, { type: 'square', vol: 0.05 }); this.tone(2637, 0.1, { type: 'triangle', vol: 0.05, delay: 0.05 }); }
+  perfect() { [1568, 2093, 2637].forEach((f, i) => this.tone(f, 0.18, { type: 'triangle', vol: 0.07, delay: i * 0.06 })); }
+  fire() { this.noise(1.2, { vol: 0.2, freq: 900, q: 0.5, slide: 0.5 }); this.tone(180, 0.5, { type: 'sawtooth', vol: 0.07, slide: 0.5 }); this.tone(170, 0.5, { type: 'sawtooth', vol: 0.07, slide: 0.5, delay: 0.25 }); }
+  throwIt() { this.noise(0.14, { vol: 0.1, freq: 1600, q: 1.2, slide: 0.4 }); }
+  cleaver() { this.noise(0.12, { vol: 0.1, freq: 3200, q: 2, slide: 0.6 }); this.tone(this.vary(900), 0.08, { type: 'triangle', vol: 0.04, slide: 0.5 }); }
+  thunk() { this.noise(0.08, { vol: 0.16, freq: 700, q: 1.5 }); this.tone(this.vary(220), 0.07, { type: 'square', vol: 0.06, slide: 0.6 }); }
+  ding() { this.tone(1568, 0.5, { type: 'triangle', vol: 0.1, attack: 0.002 }); this.tone(2093, 0.3, { type: 'sine', vol: 0.04, delay: 0.02 }); }
+  sizzle(v = 1) { this.noise(0.35 * v + 0.1, { vol: 0.05 * v + 0.02, freq: 5200, q: 0.4, type: 'highpass' }); }
+  burn() { this.noise(0.6, { vol: 0.12, freq: 600, slide: 0.4 }); this.tone(110, 0.4, { type: 'sawtooth', vol: 0.06, slide: 0.6 }); }
+  plate() { this.tone(this.vary(2400), 0.05, { type: 'triangle', vol: 0.06 }); this.noise(0.04, { vol: 0.05, freq: 3500, q: 3 }); }
+  chomp() { [0, 0.14, 0.28].forEach(d => this.noise(0.07, { vol: 0.12, freq: 700, q: 1.2, delay: d, slide: 0.6 })); }
+  angry() { this.tone(this.vary(160), 0.3, { type: 'sawtooth', vol: 0.07, slide: 0.7 }); this.tone(this.vary(120), 0.35, { type: 'sawtooth', vol: 0.06, slide: 0.6, delay: 0.12 }); }
   swing() { this.noise(0.09, { vol: 0.07, freq: 2400, q: 1.5, slide: 0.5 }); }
   hit(big) { this.noise(0.1, { vol: 0.22, freq: big ? 500 : 900, type: 'lowpass' }); this.tone(this.vary(big ? 90 : 140), 0.12, { type: 'square', vol: 0.12, slide: 0.5 }); }
   hurt() { this.tone(this.vary(220), 0.22, { type: 'sawtooth', vol: 0.1, slide: 0.5 }); this.noise(0.12, { vol: 0.15, freq: 700 }); }

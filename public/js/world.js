@@ -19,8 +19,10 @@ export const P = {
   maw: { x: 124, z: 156, r: 76, crater: 19 },
   pond: { x: 34, z: -30 },
 };
+// the Gut Hut (restaurant) next to camp; r = radius of its footprint
+export const HUT = { x: 19, z: 6, r: 13 };
 export const BONFIRES = [
-  { id: 'hub', name: 'The Stitchery', x: 4, z: 6 },
+  { id: 'hub', name: 'Camp', x: 4, z: 6 },
   { id: 'lake', name: 'Lakeshore', x: 64, z: -18 },
   { id: 'mesa', name: 'Mesa Foot', x: -8, z: -112 },
   { id: 'hill', name: 'Gorge Lookout', x: -62, z: 30 },
@@ -54,7 +56,7 @@ function rawHeight(x, z) {
   const land = smooth(1.0, 0.82, r);
   let h = lerp(-12, 6 + fbm(x * 0.009, z * 0.009) * 6 + noise3(x * 0.03, z * 0.03) * 0.8, land);
   // hub meadow: flatten
-  const dh = Math.hypot(x - P.hub.x, z - P.hub.z); h = lerp(7, h, smooth(26, 60, dh));
+  const dh = Math.hypot(x - P.hub.x, z - P.hub.z); h = lerp(7, h, smooth(31, 64, dh));
   // north woods: rolling
   if (z > 60) h += smooth(60, 110, z) * (fbm(x * 0.014 + 5, z * 0.014) * 3 + 1.5) * land;
   // lake bowl
@@ -138,7 +140,7 @@ export class World {
     if (z > 72) return 'woods';
     return 'meadow';
   }
-  zoneName(z) { return { maw: 'The Maw', ridge: 'Far Ridge', lake: 'Glass Lake', fields: 'Wasp Fields', woods: 'Old Woods', meadow: 'Stitch Meadow' }[z]; }
+  zoneName(z) { return { maw: 'The Maw', ridge: 'Far Ridge', lake: 'Glass Lake', fields: 'Wasp Fields', woods: 'Old Woods', meadow: 'Camp Meadow' }[z]; }
 
   build(onStep) {
     this.buildSky(); onStep && onStep('sky');
@@ -179,6 +181,25 @@ export class World {
       cg.push(g); s.add(g);
     }
     this.clouds = cg;
+    // day → night palettes (the hut's dinner service happens at night)
+    const u = skyMat.uniforms;
+    this.dayNight = {
+      top: [u.top.value.clone(), pal('#141d30')], mid: [u.mid.value.clone(), pal('#1d3150')], hor: [u.hor.value.clone(), pal('#33213f')], sun: [u.sun.value.clone(), pal('#d6cdb3')],
+      fog: [s.fog.color.clone(), pal('#241e2b')], hemiSky: [this.hemi.color.clone(), pal('#3f6d8c')], hemiGround: [this.hemi.groundColor.clone(), pal('#141d30')],
+      sunCol: [this.sun.color.clone(), pal('#6597a8')], cloud: [pal('#f1ead2'), pal('#57386a')],
+      hemiI: [1.3, 0.55], sunI: [2.6, 0.75],
+    };
+    this.nightK = 0;
+  }
+  setNight(k) {
+    k = Math.round(k * 200) / 200; if (k === this.nightK) return; this.nightK = k;
+    const D = this.dayNight, c = (pair, out) => out.copy(pair[0]).lerp(pair[1], k), n = (pair) => pair[0] + (pair[1] - pair[0]) * k;
+    const u = this.sky.material.uniforms; c(D.top, u.top.value); c(D.mid, u.mid.value); c(D.hor, u.hor.value); c(D.sun, u.sun.value);
+    c(D.fog, this.scene.fog.color); this.scene.background.copy(this.scene.fog.color);
+    if (this.waterMat) this.waterMat.uniforms.fogColor.value.copy(this.scene.fog.color);
+    c(D.hemiSky, this.hemi.color); c(D.hemiGround, this.hemi.groundColor); this.hemi.intensity = n(D.hemiI);
+    c(D.sunCol, this.sun.color); this.sun.intensity = n(D.sunI);
+    for (const g of this.clouds) for (const m of g.children) c(D.cloud, m.material.color);
   }
 
   // ---------- terrain ----------
@@ -426,6 +447,8 @@ export class World {
       const h = this.height(x, z); if (h < minH) return false;
       const n = this.normal(x, z); if (1 - n.y > maxSteep * 0.5) return false;
       if (Math.hypot(x - P.hub.x, z - P.hub.z) < 15) return false;
+      if (Math.hypot(x - HUT.x, z - HUT.z) < HUT.r + 3) return false;
+      if (x > HUT.x - 10 && x < HUT.x + 11 && z > HUT.z - 10 && z < HUT.z + 26) return false; // room for the hut to grow (south) and its queue
       for (const b of BONFIRES) if (Math.hypot(x - b.x, z - b.z) < 4) return false;
       for (const s of SHRINES) if (Math.hypot(x - s.x, z - s.z) < 9) return false;
       if (pathDist(x, z) < 2.2) return false;
@@ -445,7 +468,7 @@ export class World {
         if (roll < 0.11 * (0.4 + dens)) { const s = 1.3 + r() * 0.8; const y = place('trees', trees[Math.floor(r() * 4)], x, z, s, { sink: 0.3 }); this.addCircle(x, z, 0.45 * s, y - 1, y + 6 * s, { top: false }); }
         else if (roll < 0.14) { const s = 4 + r() * 3; const y = place('pines', null, x, z, s, { sink: 0.2 }); this.addCircle(x, z, 0.35 * s, y - 1, y + 1.6 * s, { top: false }); }
         else if (roll < 0.2) place('fern', null, x, z, 0.14 + r() * 0.08, { shadow: false });
-        else if (roll < 0.23) place('mushroom', null, x, z, 0.6 + r() * 0.8, { shadow: false });
+        else if (roll < 0.23) place('fern', null, x, z, 0.12 + r() * 0.08, { shadow: false });
         else if (roll < 0.24) { const y = place('log', null, x, z, 1.2); this.addCircle(x, z, 0.8, y - 1, y + 0.7); }
         else if (roll < 0.42) place('grass', 'Grass_Small', x, z, 1.6 + r(), { shadow: false });
       } else if (zone === 'maw') {
@@ -476,7 +499,7 @@ export class World {
     for (let i = 0; i < 2400; i++) {
       const x = (r() - 0.5) * 480, z = (r() - 0.5) * 480;
       const h = this.height(x, z); if (h < WATER - 1) continue;
-      if (Math.hypot(x - P.ring.x, z - (P.ring.z - P.ring.r - 6)) < 10 || SHRINES.some(s => Math.hypot(x - s.x, z - s.z) < 10) || BONFIRES.some(b => Math.hypot(x - b.x, z - b.z) < 6)) continue;
+      if (Math.hypot(x - HUT.x, z - HUT.z) < HUT.r + 6 || Math.hypot(x - P.ring.x, z - (P.ring.z - P.ring.r - 6)) < 10 || SHRINES.some(s => Math.hypot(x - s.x, z - s.z) < 10) || BONFIRES.some(b => Math.hypot(x - b.x, z - b.z) < 6)) continue;
       const n = this.normal(x, z);
       if (n.y < 0.75 && n.y > 0.35 && r() < 0.08) {
         const s = 0.5 + r() * 0.6; this.addInstance(r() < 0.5 ? 'rock_large1' : 'rock_large2', null, x, h - 1.5 * s, z, r() * 6.28, s);

@@ -20,7 +20,7 @@ export const TYPES = Object.keys(CREATURES);
 
 // Where they live. lvl scales hp/dmg.
 export const SPAWNS = [
-  { type: 'slime', x: 10, z: 30, r: 30, n: 5, lvl: 1 }, { type: 'slime', x: -30, z: -20, r: 25, n: 4, lvl: 1 },
+  { type: 'slime', x: -14, z: 42, r: 22, n: 5, lvl: 1 }, { type: 'slime', x: -30, z: -20, r: 25, n: 4, lvl: 1 },
   { type: 'frog', x: P.pond.x, z: P.pond.z, r: 12, n: 4, lvl: 1 }, { type: 'frog', x: 80, z: -40, r: 18, n: 3, lvl: 2 },
   { type: 'wasp', x: -20, z: -120, r: 35, n: 6, lvl: 2 }, { type: 'wasp', x: 40, z: -150, r: 30, n: 4, lvl: 3 },
   { type: 'stag', x: 50, z: -80, r: 30, n: 2, lvl: 3 }, { type: 'stag', x: -60, z: -110, r: 30, n: 2, lvl: 3 },
@@ -73,6 +73,7 @@ export class Creature {
     this.np = this.pos.clone(); this.nyaw = this.yaw;
   }
   play(k, fade = 0.2) {
+    if (this.dead && k !== 'die') return; // corpses stay corpses (a late 'hit' used to restart the flying loop)
     const a = this.actions[k] || (k === 'walk' && this.actions.move) || (k === 'hit' && null) || this.actions.idle; if (!a) return;
     this.anim = k;
     if (a === this.cur && (k !== 'attack' && k !== 'hit')) return;
@@ -90,7 +91,7 @@ export class Creature {
     // pick target
     let best = null, bd = 1e9;
     for (const p of players) {
-      if (p.dead || p.ghost) continue;
+      if (p.dead || p.ghost || (this.game.hut && this.game.hut.safe(p.pos))) continue; // nobody fights in the restaurant
       const d = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z);
       const ag = (def.neutral || def.timid) && !this.provoked ? 0 : (def.aggro * (this.elite ? 1.4 : 1));
       if (d < ag && d < bd && Math.abs(p.pos.y - this.pos.y) < 14) { best = p; bd = d; }
@@ -158,7 +159,11 @@ export class Creature {
     if (def.fly) {
       this.flyBob += dt * 2;
       let want = g + def.fly + Math.sin(this.flyBob) * 0.4;
-      if (this.state === 'attack' && this.target) want = this.target.pos.y + 0.9;
+      // swoop down to head height when closing in, so you can actually punch them
+      if (this.target && !def.boss && (this.state === 'chase' || this.state === 'attack')) {
+        const d = Math.hypot(this.target.pos.x - this.pos.x, this.target.pos.z - this.pos.z);
+        if (d < 9) want = THREE.MathUtils.lerp(this.target.pos.y + 1.1, want, Math.max(0, (d - 2.5) / 6.5));
+      }
       this.pos.y += (want - this.pos.y) * Math.min(1, dt * 3);
     } else if (def.hop) {
       this.hopUp = Math.max(0, (this.hopUp || 0) - dt * 2.2);
@@ -177,37 +182,44 @@ export class Creature {
       const sp = Math.hypot(this.vel.x, this.vel.z);
       this.play(sp > 0.6 ? (sp > this.def.speed * 0.6 || !this.actions.walk ? 'move' : 'walk') : 'idle');
     }
-    if (this.anim === 'hit' && this.cur && !this.cur.isRunning()) this.play('idle');
+    if (!this.dead && this.anim === 'hit' && this.cur && !this.cur.isRunning()) this.play('idle');
     this.mixer.update(dt);
     if (this.flash > 0) this.flash -= dt;
     const on = this.flash > 0, pois = this.poison > 0;
     this.model.traverse(o => { if (o.isMesh && o.material.emissive) o.material.emissive.setRGB(on ? 1 : pois ? 0.1 : 0, on ? 1 : pois ? 0.35 : 0, on ? 1 : pois ? 0.05 : 0); });
     if (this.dead) {
       this.deadT += dt;
+      // fliers drop out of the sky instead of snapping to the floor
+      if (this.def.fly && !this.def.boss) {
+        const gy = this.game.world.groundAt(this.pos.x, this.pos.z, this.pos.y) + 0.05;
+        if (this.pos.y > gy) { this.fallV = (this.fallV || 0) + 22 * dt; this.pos.y = Math.max(gy, this.pos.y - this.fallV * dt); this.root.position.y = this.pos.y; if (this.pos.y === gy) this.game.fx && this.game.fx.emit(this.pos.x, gy + 0.1, this.pos.z, 8, { colors: ['#8a7f88', '#61412d'], speed: 1.5, up: 1, size: 0.12, life: 0.5, gravity: 6 }); }
+      }
       // corpse sinks once picked clean / after a while
       if (this.deadT > 44) this.root.position.y -= Math.min(2, (this.deadT - 44) * 0.5);
     }
   }
   die() {
-    this.dead = true; this.deadT = 0; this.vel.set(0, 0, 0); this.state = 'dead';
-    if (this.def.fly) this.pos.y = this.game.world.groundAt(this.pos.x, this.pos.z, this.pos.y) + (this.def.boss ? 0 : 0.1);
+    this.dead = true; this.deadT = 0; this.vel.set(0, 0, 0); this.state = 'dead'; this.fallV = 0; this.butchered = false;
+    if (this.def.boss) this.pos.y = this.game.world.groundAt(this.pos.x, this.pos.z, this.pos.y);
     if (this.def.swim) this.pos.y = WATER - 0.2;
     if (this.cur) this.cur.fadeOut(0.1);
-    const a = this.actions.die; if (a) { a.reset().play(); this.cur = a; }
+    for (const [k, x] of Object.entries(this.actions)) if (k !== 'die') x.stop();
+    const a = this.actions.die; if (a) { a.reset().setEffectiveWeight(1).play(); this.cur = a; this.anim = 'die'; }
   }
   revive(x, z) {
     this.dead = false; this.hp = this.maxHp; this.ripped.clear(); this.provoked = false; this.poison = 0;
     this.pos.set(x, this.game.world.height(x, z), z); this.np.copy(this.pos); this.state = 'idle';
     if (this.actions.die) this.actions.die.stop();
-    this.cur = null; this.play('idle'); this.root.visible = true;
+    this.cur = null; this.butchered = false; this.play('idle'); this.root.visible = true;
   }
   dispose() { this.root.removeFromParent(); this.mixer.stopAllAction(); }
   snap() { return [this.id, Math.round(this.pos.x * 100) / 100, Math.round(this.pos.y * 100) / 100, Math.round(this.pos.z * 100) / 100, Math.round(this.yaw * 100) / 100, CLIP_CODES.indexOf(this.anim), Math.ceil(this.hp), Math.round(this.vel.x * 10) / 10, Math.round(this.vel.z * 10) / 10, this.poison > 0 ? 1 : 0]; }
   applySnap(s) {
-    this.np.set(s[1], s[2], s[3]); this.nyaw = s[4];
-    const anim = CLIP_CODES[s[5]];
+    const f = (v, lim) => { v = +v; return Number.isFinite(v) ? Math.max(-lim, Math.min(lim, v)) : 0; };
+    this.np.set(f(s[1], 5000), f(s[2], 5000), f(s[3], 5000)); this.nyaw = f(s[4], 10);
+    const anim = CLIP_CODES[s[5] | 0];
     if ((anim === 'attack' || anim === 'hit') && this.anim !== anim) this.play(anim, 0.1);
-    this.hp = s[6]; this.vel.x = s[7]; this.vel.z = s[8]; this.poison = s[9] ? 1 : 0;
+    this.hp = Math.max(0, f(s[6], 1e5)); this.vel.x = f(s[7], 60); this.vel.z = f(s[8], 60); this.poison = s[9] ? 1 : 0;
     if (anim === 'attack') this.state = 'attack'; else if (this.state === 'attack' && anim !== 'attack') this.state = 'chase';
   }
 }
@@ -223,7 +235,9 @@ export function populate(game) {
       let x, z, tries = 0;
       do { const a = r() * Math.PI * 2, d = Math.sqrt(r()) * sp.r; x = sp.x + Math.cos(a) * d; z = sp.z + Math.sin(a) * d; tries++; }
       while (tries < 30 && (CREATURES[sp.type].swim ? W.height(x, z) > WATER - 1.2 : W.height(x, z) < WATER + 0.3));
-      out.push(new Creature(game, 'c' + (n++), sp.type, x, z, { lvl: sp.lvl, spawn: sp }));
+      // about one in ten is an elite: bigger, tougher, glints gold, carries a prime cut (same picks on every client)
+      const elite = sp.type !== 'fish' && r() < 0.1;
+      out.push(new Creature(game, 'c' + (n++), sp.type, x, z, { lvl: sp.lvl, spawn: sp, elite }));
     }
   }
   // shrine guardians

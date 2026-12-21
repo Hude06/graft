@@ -4,12 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GRAFT</title>
-<meta name="description" content="Rip limbs off monsters. Stitch them onto yourself. A co-op open-world game in your browser.">
+<meta name="description" content="Hunt monsters, cook them in your diner, serve them to weirdos, and eat the leftovers to grow their parts. A co-op open-world game in your browser.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'><rect width='8' height='8' fill='%23241e2b'/><rect x='1' y='3' width='6' height='2' fill='%23f1ead2'/><rect x='2' y='2' width='1' height='4' fill='%23b34a37'/><rect x='5' y='2' width='1' height='4' fill='%23b34a37'/></svg>">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css">
-<script type="importmap">{"imports":{"three":"/vendor/three.module.js","three/addons/":"/vendor/addons/"}}</script>
+<link rel="preload" href="fonts/pixelify-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
 </head>
 <body data-screen="loading">
 <canvas id="c"></canvas>
@@ -18,45 +17,35 @@
 <div id="loading" class="screen on">
   <div class="logo">GRAFT</div>
   <div class="bar"><i id="load-fill"></i></div>
-  <p id="load-txt">digging up bodies…</p>
+  <p id="load-txt">sharpening knives…</p>
 </div>
 
 <!-- main menu -->
 <div id="menu" class="screen">
   <div class="menu-col">
     <div class="logo">GRAFT</div>
-    <p class="tag">Rip it off. Stitch it on.</p>
+    <p class="tag">Hunt it. Cook it. Serve it.</p>
     <div class="menu-btns">
-      <button class="btn big" id="b-continue">CONTINUE</button>
-      <button class="btn" id="b-new">NEW BODY</button>
-      <button class="btn" id="b-friends">PLAY WITH FRIENDS</button>
+      <button class="btn big hot" id="b-online">PLAY ONLINE</button>
+      <button class="btn" id="b-solo">PLAY SOLO</button>
+      <button class="btn" id="b-new">NEW CHEF</button>
       <button class="btn" id="b-settings">SETTINGS</button>
       <button class="btn" id="b-credits">CREDITS</button>
     </div>
     <p class="save-line" id="save-line"></p>
+    <p class="online-line" id="online-line">One island, shared by everyone online. Hunt with whoever's there and run the Gut Hut together.</p>
+    <p class="err" id="net-err"></p>
   </div>
 
   <div class="panel" id="p-new">
-    <h3>NEW BODY</h3>
+    <h3>NEW CHEF</h3>
     <label>NAME <input id="in-name" maxlength="14" spellcheck="false" autocomplete="off"></label>
-    <label>BODY</label>
+    <label>CHEF</label>
     <div class="chars"></div>
     <p class="char-blurb"></p>
     <p class="warn" id="new-warn"></p>
-    <div class="row"><button class="btn" data-close>BACK</button><button class="btn hot" id="b-create">STITCH ME TOGETHER</button></div>
-  </div>
-
-  <div class="panel" id="p-friends">
-    <h3>PLAY WITH FRIENDS</h3>
-    <p>Up to 4 players. Everyone brings their own body and progress. Share the room code.</p>
-    <label>NAME <input id="f-name" maxlength="14" spellcheck="false" autocomplete="off"></label>
-    <label>BODY</label>
-    <div class="chars"></div>
-    <p class="char-blurb"></p>
-    <button class="btn hot wide" id="b-host">HOST A ROOM</button>
-    <div class="row join"><input id="in-code" maxlength="4" placeholder="CODE" spellcheck="false" autocomplete="off"><button class="btn" id="b-join">JOIN</button></div>
-    <p class="err" id="net-err"></p>
-    <div class="row"><button class="btn" data-close>BACK</button></div>
+    <button class="btn hot wide" id="b-create">PLAY ONLINE</button>
+    <div class="row"><button class="btn" data-close>BACK</button><button class="btn" id="b-create-solo">PLAY SOLO</button></div>
   </div>
 
   <div class="panel" id="p-settings">
@@ -68,13 +57,14 @@
     <label>VOLUME <input type="range" id="s-vol" min="0" max="1" step="0.05"></label>
     <label>MUSIC <input type="range" id="s-mus" min="0" max="1" step="0.05"></label>
     <label class="chk"><input type="checkbox" id="s-shake"> SCREEN SHAKE</label>
+    <label class="chk"><input type="checkbox" id="s-chat"> CHAT</label>
     <div class="row"><button class="btn" data-close>DONE</button></div>
   </div>
 
   <div class="panel" id="p-credits">
     <h3>CREDITS</h3>
     <p>Game, code, shaders, sound: made for this island.</p>
-    <p>Creatures, nature and ruins: <b>Quaternius</b> (CC0). Bodies: Grub, Smolder, Clover, Hush and Finn by <b>Quaternius</b> (CC0). Stitch: "Animated Base Character" by <b>Quaternius</b> (CC-BY 3.0). All via Poly Pizza.</p>
+    <p>Creatures, nature, ruins, berry bush and mushroom: <b>Quaternius</b> (CC0). Chefs: "Adventurers" character pack by <b>Kay Lousberg</b> (CC0). Kitchen and food: "Restaurant Bits" by <b>Kay Lousberg</b> (CC0). Via Poly Pizza and KayKit.</p>
     <p>Rendering: three.js. Font: Pixelify Sans.</p>
     <div class="row"><button class="btn" data-close>BACK</button></div>
   </div>
@@ -91,6 +81,10 @@
     </div>
   </div>
   <div id="room-tag"></div>
+  <div id="chat"><ul id="chat-log" aria-live="polite"></ul><div id="chat-box"><span>SAY</span><input id="chat-in" maxlength="120" autocomplete="off" spellcheck="false" enterkeyhint="send" aria-label="Chat message"></div></div>
+  <div id="wallet"></div>
+  <div id="service"></div>
+  <div id="tickets"></div>
   <div id="objective"></div>
   <div id="zone"></div>
   <div id="slots"></div>
@@ -103,8 +97,18 @@
   <div id="death"></div>
 
   <div id="graft" class="overlay">
-    <div class="ov-head"><h3>GRAFT</h3><span>click a part to stitch it on · <kbd>TAB</kbd> close</span></div>
+    <div class="ov-head"><h3>INVENTORY</h3><span id="inv-tabs"></span><span class="ov-right"><span id="inv-coins"></span> <kbd>TAB</kbd> close</span></div>
     <div id="graft-body"></div>
+  </div>
+  <div id="fridge" class="overlay">
+    <div class="fridge-panel">
+      <div class="ov-head"><h3>THE FRIDGE</h3><span><kbd>E</kbd> close</span></div>
+      <div id="fridge-body"></div>
+    </div>
+  </div>
+  <div id="shop" class="overlay">
+    <div class="ov-head"><h3>THE GUT HUT · UPGRADES &amp; RECIPES</h3><span><button class="btn small" id="shop-close">CLOSE</button></span></div>
+    <div id="shop-body"></div>
   </div>
   <div id="map" class="overlay">
     <div class="ov-head"><h3>THE ISLAND</h3><span><kbd>M</kbd> close</span></div>
@@ -114,11 +118,11 @@
     <div class="pause-box">
       <h3>PAUSED</h3>
       <button class="btn big hot" id="b-resume">CLICK TO PLAY</button>
-      <div id="room-box"><p>ROOM <b id="room-code"></b></p><button class="btn small" id="b-copy">COPY INVITE LINK</button><ul id="roster"></ul></div>
+      <div id="room-box"><p>ONLINE · <b id="room-code"></b></p><ul id="roster"></ul></div>
       <div class="controls">
-        <p><kbd>WASD</kbd> move</p><p><kbd>SPACE</kbd> jump · legs/wings</p><p><kbd>SHIFT</kbd> sprint</p>
-        <p><kbd>CLICK</kbd> punch</p><p><kbd>Q</kbd> / <kbd>R-CLICK</kbd> head power</p><p><kbd>E</kbd> rip · interact</p>
-        <p><kbd>TAB</kbd> graft</p><p><kbd>M</kbd> map</p><p><kbd>WHEEL</kbd> zoom</p>
+        <p><kbd>WASD</kbd> move</p><p><kbd>SPACE</kbd> jump · legs/wings</p><p><kbd>SHIFT</kbd> sprint</p><p><kbd>C</kbd> roll · dodge</p>
+        <p><kbd>CLICK</kbd> punch · throw what you hold</p><p><kbd>R</kbd> throw a cleaver · throw what you hold</p><p><kbd>G</kbd> put down what you hold</p><p><kbd>Q</kbd> / <kbd>R-CLICK</kbd> head power · eat plate</p><p><kbd>E</kbd> pick · butcher · cook · chop · serve</p>
+        <p><kbd>/</kbd> chat</p><p><kbd>TAB</kbd> body · eat</p><p><kbd>M</kbd> map</p><p><kbd>WHEEL</kbd> zoom</p>
       </div>
       <div class="row"><button class="btn" id="b-psettings">SETTINGS</button><button class="btn" id="b-quit">SAVE &amp; QUIT</button></div>
     </div>
@@ -126,6 +130,6 @@
 </div>
 
 <div id="toasts"></div>
-<script type="module" src="/js/main.js"></script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>

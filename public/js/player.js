@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { WATER } from './world.js';
 import { clamp } from './noise.js';
 import { lerpAngle } from './creatures.js';
+import { ROLL_T } from './avatar.js';
 
 export const PR = 0.38, PH = 1.75;
 const GRAV = 26, RUN = 6.4, SPRINT = 9.4, JUMP = 9.2, STEP = 0.6;
@@ -17,14 +18,14 @@ export class Player {
     this.charge = 0; this.charging = false; this.flutters = 3; this.atkCd = 0; this.combo = 0; this.abilityCd = 0;
     this.dash = 0; this.tongue = null; this.dead = false; this.deadT = 0; this.invuln = 0; this.hitT = 0;
     this.ripT = 0; this.lastSafe = new THREE.Vector3(); this.airT = 0; this.landT = 0; this.drown = 0;
-    this.partState = 'idle'; this.abilityAnim = 0;
+    this.partState = 'idle'; this.abilityAnim = 0; this.roll = 0; this.rollCd = 0;
   }
   has(stat) { const ids = this.avatar.ids(); for (const s in ids) if (ids[s] && this.game.partDef(ids[s]).stat === stat) return true; return false; }
   tier(stat) { const ids = this.avatar.ids(); for (const s in ids) if (ids[s] && this.game.partDef(ids[s]).stat === stat) return this.game.save.parts[ids[s]] || 1; return 0; }
 
   update(dt, inp) {
     const W = this.game.world;
-    this.atkCd -= dt; this.abilityCd -= dt; this.invuln -= dt; this.hitT -= dt; this.abilityAnim -= dt;
+    this.atkCd -= dt; this.abilityCd -= dt; this.invuln -= dt; this.hitT -= dt; this.abilityAnim -= dt; this.rollCd -= dt;
     if (this.dead) { this.deadT += dt; this.vel.set(0, 0, 0); return; }
     const p = this.pos, v = this.vel;
     const ground = W.height(p.x, p.z);
@@ -71,8 +72,21 @@ export class Player {
     }
     if (this.mode === 'swim') { this.mode = 'air'; if (v.y < 4) v.y = 5.5; }
     this.drown = 0;
+    // ---------- roll (C): quick burst, i-frames ----------
+    if (inp.roll && this.rollCd <= 0 && this.roll <= 0 && (this.grounded || this.coyote > 0) && this.dash <= 0 && !this.tongue && !this.charging && this.stamina >= 12) {
+      this.roll = ROLL_T; this.rollCd = ROLL_T + 0.2; this.stamina -= 18; this.stamDelay = 0.8;
+      if (wl > 0.1) this.yaw = Math.atan2(wx, wz);
+      this.invuln = Math.max(this.invuln, 0.4);
+      this.avatar.play('roll'); this.game.sound.roll(); this.game.fx.dust(p.x, p.y, p.z, 8);
+    }
+    if (this.roll > 0) {
+      this.roll -= dt;
+      const sp = (legsWolf ? 9 : 6.5) + 7.5 * Math.max(0, this.roll / ROLL_T), s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+      v.x = s * sp; v.z = c * sp;
+      if (inp.jump) this.roll = 0; // roll-jump keeps the momentum (and the flip)
+    }
     // ---------- horizontal control ----------
-    if (this.dash <= 0 && !this.tongue) {
+    if (this.dash <= 0 && !this.tongue && this.roll <= 0) {
       const accel = this.grounded ? 60 : 16;
       const tx = wx * speed, tz = wz * speed;
       const dvx = tx - v.x, dvz = tz - v.z, dl = Math.hypot(dvx, dvz), m = accel * dt;
@@ -141,7 +155,7 @@ export class Player {
     if (p.y < -16 || Math.hypot(p.x, p.z) > 330) this.game.fellOut();
     // ---------- part state for animation ----------
     const hs = Math.hypot(v.x, v.z);
-    this.partState = this.mode === 'climb' ? 'climb' : this.mode === 'glide' || this.mode === 'fly' ? 'glide' : !this.grounded ? 'air' : this.charging ? 'charge' : this.dash > 0 ? 'sprint' : hs > 0.5 ? (this.sprinting ? 'sprint' : 'move') : 'idle';
+    this.partState = this.mode === 'climb' ? 'climb' : this.mode === 'glide' || this.mode === 'fly' ? 'glide' : !this.grounded || this.roll > 0 ? 'air' : this.charging ? 'charge' : this.dash > 0 ? 'sprint' : hs > 0.5 ? (this.sprinting ? 'sprint' : 'move') : 'idle';
     this.regen(dt);
   }
   regen(dt) {

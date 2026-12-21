@@ -5,9 +5,12 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { snapColor } from './render.js';
 
 export const MODELS = [
-  'body', 'orc', 'demon', 'bunny', 'ninja', 'astronaut', 'frog', 'bat', 'spider', 'stag', 'wolf', 'fish', 'wasp', 'slime', 'dragon', 'goleling',
+  ...['knight', 'barbarian', 'mage', 'rogue'].map(n => 'chefs/' + n), 'frog', 'bat', 'spider', 'stag', 'wolf', 'fish', 'wasp', 'slime', 'dragon', 'goleling',
   'trees', 'pines', 'deadtrees', 'rocks', 'rock_large1', 'rock_large2', 'grass', 'grass_tall', 'grass_wispy',
-  'flowers', 'flower_group', 'mushroom', 'bush', 'bushes', 'ruins', 'crystal_big', 'crystal', 'log', 'bonfire', 'lilypad', 'fern',
+  'flowers', 'flower_group', 'bush', 'bushes', 'ruins', 'crystal_big', 'crystal', 'log', 'bonfire', 'lilypad', 'fern',
+  ...['stove', 'pan', 'stewpot', 'counter', 'fridge', 'crate_steak', 'crate_ham', 'rtable', 'plate', 'menu', 'cboard', 'sink', 'plate_dirty'].map(n => 'kitchen/' + n),
+  ...['berrybush', 'bowl', 'burger', 'carrot', 'carrot_cut', 'crate_carrot', 'crate_lettuce', 'crate_onion', 'crate_potato', 'crate_tomato', 'cubes', 'ham_raw', 'knife',
+    'lettuce', 'lettuce_cut', 'mushroom', 'onion', 'potato', 'potato_cut', 'rings', 'steak_raw', 'stewbowl', 'tomato', 'tomato_cut', 'vegburger'].map(n => 'food/' + n),
 ];
 
 const tone = (() => {
@@ -40,7 +43,7 @@ export class AssetLib {
   async load(names, onProgress) {
     let done = 0;
     await Promise.all(names.map(n => new Promise((res, rej) => {
-      this.loader.load(`/assets/${n}.glb`, g => {
+      this.loader.load(`assets/${n}.glb`, g => {
         g.scene.traverse(o => {
           if (o.isMesh) {
             o.material = Array.isArray(o.material) ? o.material.map(m => toonOf(m)) : toonOf(o.material);

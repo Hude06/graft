@@ -1,6 +1,6 @@
-// GRAFT core: world + you + monsters + combat + ripping/grafting + progression + co-op sync.
+// GRAFT core: world + you + monsters + combat + butchering/eating + the Gut Hut + progression + co-op sync.
 import * as THREE from 'three';
-import { World, WATER, P, BONFIRES, SHRINES } from './world.js';
+import { World, WATER, P, BONFIRES, SHRINES, HUT } from './world.js';
 import { Avatar, skinnedBox } from './avatar.js';
 import { Player, PR, PH } from './player.js';
 import { Creature, CREATURES, populate, lerpAngle } from './creatures.js';
@@ -8,6 +8,13 @@ import { PARTS, SLOTS, partLabel } from './parts.js';
 import { FX } from './fx.js';
 import { pal } from './render.js';
 import { clamp } from './noise.js';
+import { Restaurant } from './restaurant.js';
+import { ITEMS, RECIPES, UPGRADES, bagCap, bagCount, upLv, upBlock, isVeg, itemName, dishName } from './food.js';
+import { Forage } from './forage.js';
+import { charOf } from './characters.js';
+import { esc, num, int, own, vec3, cleanName } from './safe.js';
+// world + kitchen updates only the room host may send (the server enforces this too)
+const HOST_ONLY = new Set(['cs', 'cdie', 'crev', 'world', 'boss', 'fb', 'bslam', 'rs', 'rev', 'hurt']);
 
 export const xpNeed = (lvl) => Math.round(40 + lvl * lvl * 22);
 export const baseDamage = (lvl) => 10 + (lvl - 1) * 2.5;
@@ -15,8 +22,18 @@ export const maxHpFor = (lvl) => 100 + (lvl - 1) * 12;
 const r2 = (v) => Math.round(v * 100) / 100;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 
-export function newSave(name = 'Stitch', char = 'stitch') {
-  return { v: 2, name, char, level: 1, xp: 0, parts: {}, equipped: { head: null, back: null, legs: null, tail: null }, hearts: [], bonfires: ['hub'], lastBonfire: 'hub', chests: [], boss: false, stats: { kills: 0, rips: 0, deaths: 0 }, seen: {} };
+export function newSave(name = 'Patch', char = 'knight') {
+  return migrateSave({ v: 3, name, char, level: 1, xp: 0, parts: {}, equipped: { head: null, back: null, legs: null, tail: null }, hearts: [], bonfires: ['hub'], lastBonfire: 'hub', chests: [], boss: false, stats: { kills: 0, rips: 0, deaths: 0, served: 0, eaten: 0 }, seen: {} });
+}
+// older saves predate the Gut Hut: give them an empty sack, fridge and purse
+export function migrateSave(s) {
+  s.bag = s.bag || {}; s.stock = s.stock || {}; s.coins = s.coins || 0; s.up = s.up || {}; s.day = s.day || 1;
+  s.stats = { kills: 0, rips: 0, deaths: 0, served: 0, eaten: 0, ...(s.stats || {}) }; s.seen = s.seen || {}; s.v = 3;
+  s.known = Array.isArray(s.known) ? s.known.filter(k => RECIPES[k] && RECIPES[k].secret) : []; s.regs = s.regs && typeof s.regs === 'object' ? s.regs : {};
+  s.bounties = Array.isArray(s.bounties) ? s.bounties.filter(b => b && RECIPES[b.d]).slice(0, 3) : []; s.buzz = s.buzz || 0;
+  // the old hut fit 6 tables; it now takes the bigger deck to have more than 4, so old saves get it free
+  if ((s.up.tables || 0) > 2 && !s.up.hut) s.up.hut = 1;
+  return s;
 }
 
 export class Game {
@@ -29,7 +46,7 @@ export class Game {
     this.mode = 'menu'; this.time = 0;
     this.keys = {}; this.pressed = new Set(); this.mouse = { l: false, r: false, lp: false, rp: false };
     this.camYaw = Math.PI; this.camPitch = 0.32; this.camDist = 6.2;
-    this.remotes = new Map(); this.creatures = new Map(); this.projectiles = [];
+    this.remotes = new Map(); this.creatures = new Map(); this.projectiles = []; this.cleavers = []; this.cleaverCd = 0;
     this.net = null; this.isHost = true; this.myId = 'me'; this.sendT = 0; this.csT = 0;
     this.hitstop = 0; this.shakeT = 0; this.shakeAmt = 0;
   }
@@ -38,6 +55,8 @@ export class Game {
     this.fx = new FX(this.scene);
     for (const c of populate(this)) this.creatures.set(c.id, c);
     this.buildInteractables();
+    this.hut = new Restaurant(this); this.hut.build();
+    this.forage = new Forage(this); this.forage.build();
     // the tongue
     this.tongueMesh = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 1), new THREE.MeshToonMaterial({ color: pal('#e0a98e') }));
     this.tongueMesh.visible = false; this.scene.add(this.tongueMesh);
@@ -100,7 +119,7 @@ export class Game {
 
   // ---------- session ----------
   start(save, net) {
-    this.save = save; this.net = net || null;
+    this.save = migrateSave(save); this.net = net || null;
     this.isHost = !net || net.isHost; this.myId = net ? net.id : 'me';
     this.mode = 'play';
     if (!this.avatar) { this.avatar = new Avatar(this.lib, save.char); this.scene.add(this.avatar.root); this.player = new Player(this, this.avatar); }
@@ -111,15 +130,18 @@ export class Game {
     this.player.pos.set(b.x + 2.5, this.world.height(b.x + 2.5, b.z + 2.5), b.z + 2.5); this.player.vel.set(0, 0, 0);
     this.camYaw = Math.atan2(-(b.x - P.hub.x) || 0.001, -(b.z - P.hub.z) || -1);
     this.refreshWorldState();
+    this.hut.begin(save);
     this.ui.show('hud');
     this.sound.startMusic();
-    if (!save.seen.intro) { save.seen.intro = 1; this.persist(); this.ui.banner('GRAFT', 'Rip it off. Stitch it on.', 3800); setTimeout(() => this.ui.toast('Kill a monster, then hold <b>E</b> on the body to rip off a part.', 'tip', 7000), 3900); }
+    if (!save.seen.intro) { save.seen.intro = 1; this.persist(); this.ui.banner('GRAFT', 'Hunt it. Cook it. Serve it. Eat the leftovers.', 3800); setTimeout(() => this.ui.toast('Kill a monster, then hold <b>E</b> on the body to butcher it.', 'tip', 7000), 3900); }
   }
   stop() {
     this.mode = 'menu';
+    this.hut.end(); this.hut.night = 0; this.world.setNight(0);
     for (const r of this.remotes.values()) r.avatar.dispose(), r.tag && r.tag.removeFromParent();
     this.remotes.clear();
     if (this.boss) { this.creatures.delete(this.boss.id); this.boss.dispose(); this.boss = null; }
+    for (const c of this.cleavers) c.mesh.removeFromParent(); this.cleavers = [];
     if (this.net) { this.net.close(); this.net = null; }
     this.isHost = true; this.myId = 'me';
     for (const b of this.world.boulders) { b.col.dead = false; b.mesh.visible = true; }
@@ -150,7 +172,12 @@ export class Game {
       this.keys[e.code] = true;
       if (['Space', 'Tab', 'KeyM'].includes(e.code)) e.preventDefault();
       if (this.mode !== 'play') return;
-      if (e.code === 'Tab') this.ui.toggleGraft(this);
+      if ((e.key === '/' || e.code === 'Slash') && !e.repeat && !this.ui.overlayOpen()) { e.preventDefault(); this.ui.openChat(this); return; }
+      if (e.code === 'Tab') { if (this.ui.open === 'fridge') { this.ui.closeOverlay(); this.lock(); } else this.ui.toggleGraft(this); }
+      if (e.code === 'KeyE' && this.ui.open === 'fridge' && !e.repeat) { this.ui.closeOverlay(); this.lock(); this.pressed.delete('KeyE'); }
+      if (this.ui.open === 'fridge' && /^Digit[1-9]$/.test(e.code) && !e.repeat) this.ui.fridgeKey(+e.code.slice(5));
+      if (this.ui.open === 'fridge' && e.code === 'KeyX' && !e.repeat) this.ui.fridgeMix();
+      if (this.ui.open === 'fridge' && e.code === 'KeyQ' && !e.repeat) { this.ui.stash(null); this.pressed.delete('KeyQ'); }
       if (e.code === 'KeyM') this.ui.toggleMap(this);
     };
     const ku = (e) => { this.keys[e.code] = false; };
@@ -162,12 +189,13 @@ export class Game {
     const md = (e) => {
       if (this.mode !== 'play') return;
       if (document.pointerLockElement !== canvas) { if (e.target === canvas && !this.ui.overlayOpen()) this.lock(); return; }
+      if (e.target !== canvas || this.ui.overlayOpen()) return; // a click on a menu button is not a punch (or a throw)
       if (e.button === 0) { this.mouse.l = true; this.mouse.lp = true; }
       if (e.button === 2) { this.mouse.r = true; this.mouse.rp = true; }
     };
     const mu = (e) => { if (e.button === 0) this.mouse.l = false; if (e.button === 2) this.mouse.r = false; };
     const wh = (e) => { if (this.mode === 'play' && document.pointerLockElement === canvas) this.camDist = clamp(this.camDist + Math.sign(e.deltaY) * 0.8, 3, 14); };
-    const pl = () => { if (this.mode === 'play') this.ui.paused(document.pointerLockElement !== canvas && !this.ui.overlayOpen()); };
+    const pl = () => { if (document.pointerLockElement !== canvas) this.ui.closeChat(); if (this.mode === 'play') this.ui.paused(document.pointerLockElement !== canvas && !this.ui.overlayOpen()); };
     const bl = () => { this.keys = {}; this.mouse.l = this.mouse.r = false; };
     addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('mousemove', mm); addEventListener('mousedown', md); addEventListener('mouseup', mu);
     addEventListener('wheel', wh, { passive: true }); document.addEventListener('pointerlockchange', pl); addEventListener('blur', bl);
@@ -183,7 +211,8 @@ export class Game {
     return {
       wx: fx * f + rx * r, wz: fz * f + rz * r,
       jump: p.has('Space'), jumpHeld: !!k.Space, sprint: !!(k.ShiftLeft || k.ShiftRight),
-      attack: this.mouse.lp || p.has('KeyF'), ability: p.has('KeyQ') || this.mouse.rp, interact: !!k.KeyE, interactP: p.has('KeyE'),
+      attack: this.mouse.lp || p.has('KeyF'), ability: p.has('KeyQ') || this.mouse.rp, interact: !!k.KeyE, interactP: p.has('KeyE'), roll: p.has('KeyC'),
+      throw: p.has('KeyR'), drop: p.has('KeyG'),
     };
   }
 
@@ -200,8 +229,13 @@ export class Game {
     this.interactions(dt, inp, live);
     this.animateAvatar(dt);
     this.updateCreatures(dt);
+    this.hut.update(dt); this.forage.update(dt); this.world.setNight(this.hut.night);
+    // chef's hat in the kitchen, hunting hat out in the wild
+    this.avatar.setHat(this.hut.near(pl.pos, HUT.r + 3) ? 'chef' : 'hunt');
+    for (const r of this.remotes.values()) if (r.avatar) r.avatar.setHat(this.hut.near(r.pos, HUT.r + 3) ? 'chef' : 'hunt');
     this.updateRemotes(dt);
     this.updateProjectiles(dt);
+    this.updateCleavers(dt);
     this.updateProps(dt);
     this.netTick(dt);
     this.fx.update(dt);
@@ -225,8 +259,15 @@ export class Game {
   // ---------- player actions ----------
   actions(dt, inp) {
     const pl = this.player, av = this.avatar;
+    this.cleaverCd -= dt;
+    // hands full: click or R throws it, G puts it down
+    const plate = this.hut.holding();
+    if (plate && !pl.dead) {
+      if ((inp.throw || inp.attack) && pl.atkCd <= 0) { pl.atkCd = 0.4; this.hut.throwHeld(); }
+      else if (inp.drop) this.hut.dropHeld();
+    } else if (inp.throw) this.throwCleaver();
     // punch
-    if (inp.attack && pl.atkCd <= 0 && pl.dash <= 0 && !pl.tongue && pl.mode !== 'swim') {
+    if (inp.attack && !plate && pl.atkCd <= 0 && pl.dash <= 0 && pl.roll <= 0 && !pl.tongue && pl.mode !== 'swim') {
       pl.atkCd = 0.36; pl.combo = 1 - pl.combo;
       // face camera direction when attacking
       const s = Math.sin(this.camYaw), c = Math.cos(this.camYaw);
@@ -236,7 +277,7 @@ export class Game {
     }
     if (this.pendingHit != null) { this.pendingHit -= dt; if (this.pendingHit <= 0) { this.pendingHit = null; this.meleeHit(); } }
     // head ability (Q / right click)
-    if (inp.ability && pl.abilityCd <= 0) this.headAbility();
+    if (inp.ability && !plate && pl.abilityCd <= 0) this.headAbility();
   }
   myDamage() {
     let d = baseDamage(this.save.level);
@@ -255,7 +296,63 @@ export class Game {
       any = true;
       this.dealDamage(cr, this.myDamage(), { kx: dx / (d || 1), kz: dz / (d || 1), poison: pl.has('poison') });
     }
+    // kitchen pests
+    if (this.hut.swatAt(pl.pos.x + s * 1.0, pl.pos.z + c * 1.0, 1.4)) any = true;
     if (any) { this.hitstop = 0.05; this.shake(0.12); }
+  }
+  // the ranged attack: a spinning cleaver, thrown where the camera looks (nudged onto whatever's near the aim)
+  throwCleaver() {
+    const pl = this.player;
+    if (this.cleaverCd > 0 || pl.dead || pl.roll > 0 || pl.mode === 'swim' || pl.tongue) return;
+    if (pl.stamina < 8) { if (!this.save.seen.cleaverTired) { this.save.seen.cleaverTired = 1; this.ui.toast('Too tired to throw. Let your stamina come back.', '', 1800); } return; }
+    this.cleaverCd = 0.65; pl.stamina -= 8; pl.stamDelay = 0.5;
+    const d = new THREE.Vector3(); this.camera.getWorldDirection(d);
+    const from = new THREE.Vector3(pl.pos.x, pl.pos.y + 1.3, pl.pos.z);
+    // aim assist: the creature closest to the crosshair ray, within a few degrees
+    const cam = this.camera.position; let best = null, ba = 0.13;
+    for (const cr of this.creatures.values()) {
+      if (cr.dead) continue; _v.set(cr.pos.x, cr.pos.y + (cr.def.fly ? 0.3 : 0.7) * (cr.elite ? 1.5 : 1), cr.pos.z); const dist = _v.distanceTo(from); if (dist > 30) continue;
+      _v2.copy(_v).sub(cam).normalize(); const a = Math.acos(Math.min(1, _v2.dot(d))); if (a < ba) { ba = a; best = _v.clone(); }
+    }
+    for (const pe of this.hut.pests) { _v.set(pe.x, this.hut.y + 0.3, pe.z); _v2.copy(_v).sub(cam).normalize(); const a = Math.acos(Math.min(1, _v2.dot(d))); if (a < ba && _v.distanceTo(from) < 30) { ba = a; best = _v.clone(); } }
+    const dir = best ? best.sub(from).normalize() : d.clone();
+    if (!best) { dir.y += 0.04; dir.normalize(); }
+    pl.yaw = Math.atan2(dir.x, dir.z);
+    const v = dir.multiplyScalar(30);
+    this.spawnCleaver(from.toArray(), v.toArray(), true);
+    this.avatar.play('throw'); this.sound.cleaver();
+    if (this.net) this.net.send({ t: 'shot', p: from.toArray().map(r2), v: v.toArray().map(r2) });
+  }
+  spawnCleaver(p, v, mine) {
+    if (this.cleavers.length > 24) { const o = this.cleavers.shift(); o.mesh.removeFromParent(); }
+    const m = this.lib.clone('food/knife'); m.scale.setScalar(0.55);
+    const g = new THREE.Group(); g.add(m); m.rotation.set(0, Math.PI / 2, 0); g.position.set(...p); this.scene.add(g);
+    this.cleavers.push({ mesh: g, inner: m, v: new THREE.Vector3(...v), t: 0, mine, stuck: 0, hit: new Set() });
+  }
+  updateCleavers(dt) {
+    for (const c of this.cleavers) {
+      if (c.stuck > 0) { c.stuck -= dt; if (c.stuck <= 0) c.done = true; continue; }
+      c.t += dt; c.v.y -= 4 * dt;
+      const p = c.mesh.position; p.addScaledVector(c.v, dt);
+      c.mesh.rotation.y = Math.atan2(c.v.x, c.v.z); c.inner.rotation.x -= dt * 26;
+      if (c.mine) {
+        for (const cr of this.creatures.values()) {
+          if (cr.dead || c.hit.has(cr.id)) continue;
+          const dx = cr.pos.x - p.x, dz = cr.pos.z - p.z, dy = p.y - cr.pos.y;
+          if (Math.hypot(dx, dz) < cr.radius + 0.45 && dy > -0.6 && dy < 2.2 * (cr.elite ? 1.6 : 1) + (cr.def.fly ? 1 : 0) + (cr.def.boss ? 4 : 0)) {
+            c.hit.add(cr.id); const n = Math.hypot(c.v.x, c.v.z) || 1;
+            this.dealDamage(cr, Math.round(this.myDamage() * 0.75), { kx: c.v.x / n * 0.5, kz: c.v.z / n * 0.5, kb: 0.5 });
+            this.sound.thunk(); c.done = true; break;
+          }
+        }
+        if (!c.done && this.hut.near(p, HUT.r + 6) && this.hut.swatAt(p.x, p.z, 0.7, true)) { this.sound.thunk(); c.done = true; }
+      }
+      if (c.done) continue;
+      const g = this.world.groundAt(p.x, p.z, p.y + 0.3);
+      if (p.y <= g + 0.05) { p.y = g + 0.05; c.stuck = 1.6; this.fx.dust && this.fx.dust(p.x, p.y, p.z, 4); }
+      else if (c.t > 1.4) c.done = true;
+    }
+    if (this.cleavers.some(c => c.done)) this.cleavers = this.cleavers.filter(c => { if (c.done) c.mesh.removeFromParent(); return !c.done; });
   }
   dealDamage(cr, dmg, o = {}) {
     const big = dmg >= 30;
@@ -296,7 +393,7 @@ export class Game {
     } else if (pl.has('armor')) {
       pl.abilityCd = 7; pl.invuln = 1.3 + pl.tier('armor') * 0.2; pl.abilityAnim = 0.6; pl.stoneT = pl.invuln;
       this.sound.smash(); this.shake(0.2); this.fx.emit(pl.pos.x, pl.pos.y + 1, pl.pos.z, 24, { colors: ['#82797f', '#5a5260', '#ada296'], speed: 3, up: 3, size: 0.16, life: 0.6, gravity: 10 });
-    } else if (!this.save.seen.noAbility) { this.save.seen.noAbility = 1; this.ui.toast('No head power yet. Rip a head (frog, wolf, goleling) or antlers (stag) and graft it.', 'tip', 4500); }
+    } else if (!this.save.seen.noAbility) { this.save.seen.noAbility = 1; this.ui.toast('No head power yet. Eat a frog tongue, wolf jowls, rock skull or antlers to grow one.', 'tip', 4500); }
   }
   chargeHits(pl) {
     for (const cr of this.creatures.values()) {
@@ -353,7 +450,7 @@ export class Game {
       this.gainXp(by === this.myId ? xp : Math.round(xp * 0.7));
       if (by === this.myId) this.save.stats.kills++;
     }
-    if (cr.def.parts.length && near && !this.save.seen.ripHint) { this.save.seen.ripHint = 1; this.ui.toast(`Hold <b>E</b> on the ${cr.def.name.toLowerCase()}'s body to rip something off.`, 'tip', 5000); }
+    if (cr.def.parts.length && near && !this.save.seen.ripHint) { this.save.seen.ripHint = 1; this.ui.toast(`Hold <b>E</b> on the ${cr.def.name.toLowerCase()} to butcher it for meat.`, 'tip', 5000); }
   }
   gainXp(n) {
     const s = this.save; s.xp += n;
@@ -384,9 +481,9 @@ export class Game {
   }
   respawn() {
     const p = this.player, b = BONFIRES.find(x => x.id === this.save.lastBonfire) || BONFIRES[0];
-    p.dead = false; p.hp = p.maxHp; p.stamina = 100; p.invuln = 2;
+    p.dead = false; p.hp = p.maxHp; p.stamina = 100; p.invuln = 2; p.roll = 0;
     p.pos.set(b.x + 2.2, this.world.height(b.x + 2.2, b.z + 2.2), b.z + 2.2); p.vel.set(0, 0, 0);
-    this.avatar.oneShot = null; this.avatar.cur = null; this.avatar.play('idle', 0);
+    this.avatar.revive();
     this.ui.death(null); this.fx.stitch(p.pos.x, p.pos.y + 1, p.pos.z);
   }
   fellOut() {
@@ -398,68 +495,139 @@ export class Game {
   }
   shake(a) { this.shakeAmt = Math.max(this.shakeAmt, a * (this.settings.shake ?? 1)); }
 
-  // ---------- ripping & grafting ----------
+  // ---------- butchering, eating, mutating ----------
   nearestCorpse() {
     let best = null, bd = 2.6;
     for (const cr of this.creatures.values()) {
-      if (!cr.dead || !cr.def.parts.length || cr.deadT > 44 || cr.ripped.has(this.myId)) continue;
+      if (!cr.dead || cr.butchered || !cr.def.parts.length || cr.deadT > 44 || cr.ripped.has(this.myId)) continue;
       const d = Math.hypot(cr.pos.x - this.player.pos.x, cr.pos.z - this.player.pos.z) - cr.radius;
       if (d < bd && Math.abs(cr.pos.y - this.player.pos.y) < 3) { bd = d; best = cr; }
     }
     return best;
   }
-  pickRip(cr) {
-    const s = this.save, ps = cr.def.parts;
-    const unowned = ps.filter(id => !s.parts[id]);
-    if (unowned.length) return { id: unowned[Math.floor(Math.random() * unowned.length)], up: false };
-    const upgradable = ps.filter(id => s.parts[id] < 3).sort((a, b) => s.parts[a] - s.parts[b]);
-    if (upgradable.length) return { id: upgradable[0], up: true };
-    return null;
-  }
-  doRip(cr) {
-    const s = this.save; cr.ripped.add(this.myId);
-    this.avatar.play('rip'); this.sound.rip(); this.shake(0.25); this.hitstop = 0.08;
-    this.fx.blood(cr.pos.x, cr.pos.y + 0.6, cr.pos.z, 30);
-    if (cr.def.model === 'stag') { cr.model.traverse(o => { if (o.name === 'Stag_Horns') o.visible = false; }); }
-    const pick = this.pickRip(cr);
-    s.stats.rips++;
-    if (!pick) { this.gainXp(Math.round(cr.def.xp * 0.5)); this.ui.toast(`Nothing new on this ${cr.def.name.toLowerCase()}. You take what's left. +XP`, '', 2600); this.persist(); return; }
-    const def = PARTS[pick.id];
-    if (pick.up) {
-      s.parts[pick.id] = Math.min(3, s.parts[pick.id] + 1);
-      this.ui.toast(`UPGRADED <b>${partLabel(pick.id, s.parts[pick.id])}</b>`, 'good', 3200);
-      this.fx.stitch(this.player.pos.x, this.player.pos.y + 1, this.player.pos.z); this.sound.stitch();
-    } else {
-      s.parts[pick.id] = 1;
-      this.ui.partGet(pick.id, def);
-      // auto-graft into an empty slot — instant gratification
-      if (!s.equipped[def.slot]) this.graft(def.slot, pick.id, true);
-      else this.ui.toast(`Press <b>TAB</b> to graft ${def.name}.`, 'tip', 3600);
+  // which cuts you get: parts you haven't eaten yet come first so the hunt keeps opening the island
+  pickCuts(cr) {
+    const s = this.save, ps = cr.def.parts, n = cr.def.boss ? 3 : cr.elite ? 2 : 1, out = [];
+    for (let i = 0; i < n; i++) {
+      const fresh = ps.filter(id => !s.parts[id] && !(s.bag[id] > 0) && !out.includes(id));
+      const pool = fresh.length ? fresh : ps;
+      out.push(pool[Math.floor(Math.random() * pool.length)]);
     }
+    return out;
+  }
+  butcher(cr) {
+    const s = this.save, room = bagCap(s) - bagCount(s.bag);
+    if (room <= 0) { this.ui.toast('Your sack is full. Take it to the <b>Gut Hut</b> fridge.', 'bad', 3200); return; }
+    cr.ripped.add(this.myId);
+    this.avatar.play('rip'); this.sound.rip(); this.shake(0.25); this.hitstop = 0.08;
+    cr.def.model === 'slime' ? this.fx.goo(cr.pos.x, cr.pos.y + 0.6, cr.pos.z, 30) : this.fx.blood(cr.pos.x, cr.pos.y + 0.6, cr.pos.z, 30);
+    if (cr.def.model === 'stag') { cr.model.traverse(o => { if (o.name === 'Stag_Horns') o.visible = false; }); }
+    const cuts = this.pickCuts(cr);
+    if (cr.elite) cuts.push('prime_cut');        // the big glinting ones carry the good stuff
+    if (cr.def.boss) cuts.push('wyrm_heart');
+    cuts.splice(room);
+    this.vanishCorpse(cr); this.broadcast({ t: 'butch', id: cr.id });
+    for (const id of cuts) s.bag[id] = (s.bag[id] || 0) + 1;
+    s.stats.rips++;
+    this.ui.meatGet(cuts, this);
+    if (!s.seen.haulHint) { s.seen.haulHint = 1; setTimeout(() => this.ui.toast('Carry it to the <b>Gut Hut</b> next to camp and stock the fridge. Or press <b>TAB</b> by a fire to roast it and eat it yourself.', 'tip', 7000), 1800); }
     this.persist();
+  }
+  // a butchered body is gone: everything useful went in the sack
+  vanishCorpse(cr) {
+    if (cr.butchered) return; cr.butchered = true; cr.root.visible = false;
+    const y = cr.pos.y + 0.4, n = cr.def.boss ? 60 : 24;
+    this.fx.emit(cr.pos.x, y, cr.pos.z, n, { colors: ['#f1ead2', '#d6cdb3', '#8a7f88'], speed: 2.5, up: 2.5, size: cr.def.boss ? 0.5 : 0.22, life: 0.7, gravity: -0.5, drag: 3 });
+  }
+  // standing by a lit bonfire or in the hut's kitchen: you can cook for yourself
+  nearFire() {
+    const p = this.player.pos;
+    if (this.hut.near(p)) return true;
+    return BONFIRES.some(b => this.save.bonfires.includes(b.id) && Math.hypot(b.x - p.x, b.z - p.z) < 5);
+  }
+  // cook + eat one ingredient straight from your sack (or your own fridge when you run the hut)
+  eatFrom(where, id) {
+    const s = this.save, src = where === 'stock' ? this.hut.stock : s.bag;
+    if (!this.nearFire()) { this.ui.toast('You need a fire. Stand by a lit bonfire or in the Gut Hut.', 'bad', 2600); return false; }
+    if (where === 'stock' && !this.isHost) return false;
+    if (!(src[id] > 0)) return false;
+    src[id]--; if (!src[id]) delete src[id];
+    if (where === 'stock') this.hut.dirty = true;
+    this.sound.sizzle();
+    if (isVeg(id)) { this.munch(); this.heal(18); this.ui.toast(`Roasted ${itemName(id).toLowerCase()}. +18 HP`, 'good', 1800); this.persist(); }
+    else this.eatDish(id, `Roast ${itemName(id)}`);
+    return true;
+  }
+  munch() {
+    this.avatar.play('rip'); this.sound.chomp();
+    this.fx.emit(this.player.pos.x, this.player.pos.y + 1.4, this.player.pos.z, 20, { colors: ['#d0a86c', '#ad7e4f', '#f7e08a'], speed: 2, up: 2, size: 0.1, life: 0.7, gravity: 8 });
+    this.save.stats.eaten = (this.save.stats.eaten || 0) + 1;
+  }
+  // you are what you eat: a monster dish grows its part on you (again = stronger); veg dishes heal
+  eatDish(dish, label) {
+    const s = this.save, r = RECIPES[dish], name = label || dishName(dish);
+    // which part it grows: monster dishes share the meat's id, secret/legendary ones name their meat
+    const id = r && r.meat ? r.meat : dish, def = PARTS[id];
+    const legend = (r && r.legend) || (ITEMS[dish] && ITEMS[dish].legend);
+    if (dish === 'slop') { this.munch(); this.heal(10); this.ui.toast('You ate the Mystery Slop. It was... food. +10 HP', '', 2400); this.persist(); return; }
+    if (legend) { this.player.hp = this.player.maxHp; this.player.stamina = 100; this.gainXp(120); this.ui.toast(`<b>${esc(name)}</b>. Legendary. Full health, +120 XP.`, 'good', 3000); }
+    if (!def) {
+      if (!r && !ITEMS[dish]) return;
+      this.munch();
+      if (!legend) { this.heal(45); this.player.stamina = 100; this.ui.toast(`You ate the ${esc(name)}. +45 HP, stamina full.`, 'good', 2400); }
+      this.persist(); return;
+    }
+    this.munch(); this.sound.stitch();
+    if (s.parts[id]) {
+      if (s.parts[id] < 3) { s.parts[id]++; this.ui.toast(`You ate ${name}. <b>${partLabel(id, s.parts[id])}</b> grows stronger.`, 'good', 3200); }
+      else this.ui.toast(`You ate ${name}. Delicious, but ${def.name} can't get any stronger.`, '', 2800);
+      this.fx.stitch(this.player.pos.x, this.player.pos.y + 1, this.player.pos.z);
+    } else {
+      s.parts[id] = 1;
+      this.ui.partGet(id, def, name);
+      if (!s.equipped[def.slot]) this.graft(def.slot, id, true);
+      else this.ui.toast(`Press <b>TAB</b> to switch to ${def.name}.`, 'tip', 3600);
+    }
+    this.persist(); if (this.net) this.sendState(true);
+  }
+  buyUpgrade(k) {
+    const s = this.save, U = UPGRADES[k], lv = upLv(s, k), cost = U && U.cost[lv];
+    if (cost == null || (s.coins || 0) < cost || upBlock(s.up, k)) return false;
+    s.coins -= cost; s.up[k] = lv + 1; this.persist();
+    if (this.isHost) { this.hut.refreshLayout(); if (k === 'rack') this.hut.plates += 2; this.hut.dirty = true; }
+    this.sound.levelUp();
+    if (k === 'hut') { this.ui.banner(U.lvNames[lv].toUpperCase(), lv === 0 ? 'More deck, more tables, room for machines.' : 'A canopy, lanterns, room for ten tables.', 3200); this.fx.stitch(this.player.pos.x, this.player.pos.y + 1, this.player.pos.z); }
+    else this.ui.toast(`<b>${U.name}</b> bought.`, 'good', 2200);
+    return true;
   }
   graft(slot, id, quiet) {
     const s = this.save; s.equipped[slot] = id;
     this.avatar.setPart(slot, id);
     this.fx.stitch(this.player.pos.x, this.player.pos.y + 1.1, this.player.pos.z); this.sound.stitch();
-    if (!quiet && id) this.ui.toast(`Stitched on <b>${PARTS[id].name}</b>`, 'good', 1800);
+    if (!quiet && id) this.ui.toast(`Switched to <b>${PARTS[id].name}</b>`, 'good', 1800);
     this.persist();
     if (this.net) this.sendState(true);
   }
 
-  // ---------- interactions: corpses, bonfires, chests, hearts ----------
+  // ---------- interactions: corpses, the hut, bonfires, chests, hearts ----------
   interactions(dt, inp, live) {
     const pl = this.player, s = this.save; if (pl.dead) { this.ui.prompt(null); return; }
     let prompt = null;
     // corpse rip (hold E)
     const cr = this.nearestCorpse();
     if (cr) {
-      const pick = this.pickRip(cr);
-      const label = pick ? (pick.up ? `upgrade ${PARTS[pick.id].name}` : `rip off ${PARTS[pick.id].name.toUpperCase()}`) : 'scavenge';
-      prompt = { key: 'E', text: `Hold to ${label}`, hold: pl.ripT / 0.6 };
-      if (live && inp.interact) { pl.ripT += dt; if (pl.ripT >= 0.6) { pl.ripT = 0; this.doRip(cr); } }
+      const full = bagCount(s.bag) >= bagCap(s);
+      prompt = full ? { key: 'E', text: `Sack full (${bagCount(s.bag)}/${bagCap(s)}) · stock the Gut Hut fridge` } : { key: 'E', text: `Hold to butcher the ${cr.def.name.toUpperCase()}`, hold: pl.ripT / 0.6 };
+      if (live && inp.interact && !full) { pl.ripT += dt; if (pl.ripT >= 0.6) { pl.ripT = 0; this.butcher(cr); } }
       else pl.ripT = 0;
+      if (full && live && inp.interactP) this.butcher(cr);
     } else pl.ripT = 0;
+    // berries, mushrooms, veg
+    const fp = this.forage.interact(cr ? { ...inp, interactP: false } : inp, live);
+    if (fp && !prompt) prompt = fp;
+    // the Gut Hut (fridge, stoves, customers, bell, upgrades) and the plate in your hands
+    const hp = this.hut.interact(cr || fp ? { ...inp, interactP: false, interact: false } : inp, live, dt);
+    if (hp && !prompt) prompt = hp;
     // bonfires
     for (const b of BONFIRES) {
       const d = Math.hypot(b.x - pl.pos.x, b.z - pl.pos.z);
@@ -467,8 +635,8 @@ export class Game {
       if (d < 3.6) {
         if (s.lastBonfire !== b.id) { s.lastBonfire = b.id; this.persist(); }
         if (pl.hp < pl.maxHp) pl.hp = Math.min(pl.maxHp, pl.hp + dt * 40);
-        if (!prompt) prompt = { key: 'E', text: 'Rest · travel to another bonfire' };
-        if (live && inp.interactP && !cr) this.ui.bonfireMenu(this, b);
+        if (!prompt) prompt = { key: 'E', text: bagCount(s.bag) ? 'Rest · travel · TAB to cook what you carry' : 'Rest · travel to another bonfire' };
+        if (live && inp.interactP && !cr && !fp && !this.hut.holding()) this.ui.bonfireMenu(this, b);
       }
     }
     // chests
@@ -609,11 +777,13 @@ export class Game {
         if (near && !cr.dead) cr.think(dt, players);
         if (cr.dead && !cr.def.boss && cr.deadT > 50 && !this.nearAnyPlayer(cr.pos, 35)) this.respawnCreature(cr);
       }
-      if (near || cr.dead) { cr.root.visible = !(cr.dead && cr.deadT > 47); cr.render(dt, this.isHost); }
+      if ((near || cr.dead) && !cr.butchered) { cr.root.visible = !(cr.dead && cr.deadT > 47); cr.render(dt, this.isHost); }
+      else cr.root.visible = false;
+      // elites shimmer gold: they're tougher, and they carry a prime cut
+      if (!menu && cr.elite && !cr.dead && Math.random() < dt * 6 && (near)) this.fx.emit(cr.pos.x + (Math.random() - 0.5) * cr.radius * 2, cr.pos.y + 0.5 + Math.random() * 1.6, cr.pos.z + (Math.random() - 0.5) * cr.radius * 2, 1, { colors: ['#f7e08a', '#f0b65a'], speed: 0.3, up: 1.2, size: 0.12, life: 0.8, gravity: -0.4, drag: 1 });
       // rippable corpses glint so you know to go hold E on them
       if (!menu && cr.dead && cr.deadT < 44 && cr.def.parts.length && !cr.ripped.has(this.myId) && Math.random() < dt * 5 && this.nearAnyPlayer(cr.pos, 40))
         this.fx.emit(cr.pos.x + (Math.random() - 0.5) * cr.radius * 1.5, cr.pos.y + 0.4 + Math.random() * 0.6, cr.pos.z + (Math.random() - 0.5) * cr.radius * 1.5, 1, { colors: ['#f0b65a', '#f7e08a'], speed: 0.3, up: 1.6, size: 0.1, life: 0.9, gravity: -0.5, drag: 1 });
-      else cr.root.visible = false;
     }
     this.sound.danger += ((danger || 0) - (this.sound.danger || 0)) * Math.min(1, dt * 0.8);
   }
@@ -689,7 +859,14 @@ export class Game {
     cam.position.copy(target).addScaledVector(dir, this.camSmoothDist);
     const floor = this.world.height(cam.position.x, cam.position.z) + 0.5; if (cam.position.y < floor) cam.position.y = floor;
     if (this.shakeAmt > 0) { this.shakeAmt = Math.max(0, this.shakeAmt - dt * 1.8); cam.position.x += (Math.random() - 0.5) * this.shakeAmt; cam.position.y += (Math.random() - 0.5) * this.shakeAmt; }
-    cam.lookAt(target);
+    // a scripted shot (looking into the fridge) blends over the follow camera
+    this.camFocusK = (this.camFocusK || 0) + ((this.camFocus ? 1 : 0) - (this.camFocusK || 0)) * Math.min(1, dt * 6);
+    if (this.camFocus) this.camFocusLast = this.camFocus;
+    if (this.camFocusK > 0.002 && this.camFocusLast) {
+      const f = this.camFocusLast, k = this.camFocusK * this.camFocusK * (3 - 2 * this.camFocusK);
+      cam.position.lerp(f.pos, k); cam.lookAt(_v2.copy(target).lerp(f.look, k));
+    } else cam.lookAt(target);
+    if (this.avatar) this.avatar.root.visible = this.camFocusK < 0.4; // don't stand in our own shot
     const f = this.pr.post.uniforms.flash; f.value = Math.max(0, f.value - dt * 2.5);
     const fov = (this.settings.fov || 60) + (pl.sprinting || pl.dash > 0 || pl.mode === 'glide' || pl.mode === 'fly' ? 8 : 0);
     if (Math.abs(cam.fov - fov) > 0.1) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); cam.updateProjectionMatrix(); }
@@ -700,7 +877,7 @@ export class Game {
   sendState(force) {
     if (!this.net) return;
     const p = this.player;
-    this.net.send({ t: 'ps', p: [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z)], y: r2(p.yaw), a: this.avatar.baseAnim || 'idle', os: this.avatar.oneShot ? this.avatar.oneShot.name : null, ps: p.partState, ab: p.abilityAnim > 0 ? 1 : 0, dead: p.dead ? 1 : 0, eq: this.save.equipped, ch: this.save.char, name: this.save.name, lvl: this.save.level, hp: Math.ceil(p.hp), mhp: p.maxHp, hearts: this.save.hearts.length, tg: p.tongue ? p.tongue.point.toArray().map(r2) : null });
+    this.net.send({ t: 'ps', p: [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z)], y: r2(p.yaw), a: this.avatar.baseAnim || 'idle', os: this.avatar.shotName(), ps: p.partState, ab: p.abilityAnim > 0 ? 1 : 0, dead: p.dead ? 1 : 0, eq: this.save.equipped, ch: this.save.char, name: this.save.name, lvl: this.save.level, hp: Math.ceil(p.hp), mhp: p.maxHp, hearts: this.save.hearts.length, tg: p.tongue ? p.tongue.point.toArray().map(r2) : null });
   }
   netTick(dt) {
     if (!this.net) return;
@@ -715,40 +892,78 @@ export class Game {
       }
     }
   }
+  // Messages from other players. The server already drops unknown types and world updates that
+  // didn't come from the host; we check again here and clean every field before using it.
   onNet(m) {
+    if (!m || typeof m.t !== 'string') return;
+    const net = this.net, fromHost = !!net && m.from === net.hostId;
+    if (HOST_ONLY.has(m.t) && !fromHost) return;
+    const cr = (k) => (typeof k === 'string' && k.length < 24 ? this.creatures.get(k) : undefined);
     switch (m.t) {
-      case 'ps': this.remoteState(m); break;
-      case 'joined': this.ui.toast(`${m.name} joined`, 'good', 2500); this.ui.roster(m.roster); if (this.isHost) this.sendWorld(m.id); break;
-      case 'left': this.removeRemote(m.id); this.ui.roster(m.roster); if (m.host === this.myId && !this.isHost) { this.isHost = true; this.net.isHost = true; this.ui.toast('You are now the host', 'tip', 2500); } break;
-      case 'cs': if (!this.isHost) for (const s of m.s) { const cr = this.creatures.get(s[0]); if (cr && !cr.dead) cr.applySnap(s); } break;
-      case 'hit': if (this.isHost) { const cr = this.creatures.get(m.id); if (cr) { this.hostDamage(cr, m.dmg, m.from, { kx: m.kx, kz: m.kz, poison: m.poison, kb: m.kb }); cr.flash = 0.1; } } break;
-      case 'scare': if (this.isHost) { const cr = this.creatures.get(m.id); if (cr) this.hostScare(cr, { x: m.x, z: m.z }); } break;
-      case 'cdie': { const cr = this.creatures.get(m.id); if (cr && !cr.dead) { cr.pos.set(...m.p); cr.die(); this.onCreatureDied(cr, m.by); } break; }
-      case 'crev': { const cr = this.creatures.get(m.id); if (cr) cr.revive(m.x, m.z); break; }
-      case 'hurt': this.hurtLocal(m.dmg, this.creatures.get(m.by) || { def: { name: 'something' } }, m.dx, m.dz); break;
+      case 'ps': if (typeof m.from === 'string' && m.from !== this.myId) this.remoteState(m); break;
+      // chat only ever comes from the server (players can't send this type through the relay); check it anyway
+      case 'chat': {
+        if (typeof m.m !== 'string' || typeof m.from !== 'string' || this.ui.muted.has(m.from)) break;
+        const text = m.m.replace(/[\p{C}]/gu, '').slice(0, 160); if (!text.trim()) break;
+        this.ui.chatLine((net && net.names && net.names[m.from]) || cleanName(m.name), text, m.from === this.myId); break;
+      }
+      case 'chatno': if (typeof m.msg === 'string') this.ui.chatSys(m.msg.replace(/[\p{C}]/gu, '').slice(0, 120)); break;
+      case 'joined': this.ui.toast(`${esc(cleanName(m.name))} joined`, 'good', 2500); this.setRoster(m.roster); if (this.isHost) { this.sendWorld(m.id); this.hut.sendSnap(m.id); } break;
+      case 'left': this.removeRemote(m.id); this.setRoster(m.roster); delete this.hut.hands[m.id]; if (net) net.hostId = m.host;
+        if (m.host === this.myId && !this.isHost) { this.isHost = true; net.isHost = true; this.hut.becameHost(this.save); this.ui.toast('You are now the host · the Gut Hut is yours', 'tip', 3000); } break;
+      case 'rs': this.hut.applySnap(m); break;
+      case 'butch': { const c = cr(m.id); if (c && c.dead) this.vanishCorpse(c); break; }
+      case 'shot': { const p = vec3(m.p), v = vec3(m.v, 40); if (p && v && typeof m.from === 'string' && this.remotes.has(m.from)) { this.spawnCleaver(p, v, false); const r = this.remotes.get(m.from); if (r && r.pos.distanceTo(this.player.pos) < 40) this.sound.cleaver(); } break; }
+      case 'ra': if (this.isHost && typeof m.from === 'string' && this.remotes.has(m.from)) this.hut.apply(m.from, m); break;
+      case 'rev': if (m.to && m.to !== this.myId) break; this.hut.onEvent(m); break;
+      case 'cs': if (!this.isHost && Array.isArray(m.s)) for (const sn of m.s.slice(0, 400)) { if (!Array.isArray(sn)) continue; const c = cr(sn[0]); if (c && !c.dead) c.applySnap(sn); } break;
+      case 'hit': if (this.isHost) { const c = cr(m.id); if (c && !c.dead) { this.hostDamage(c, int(m.dmg, 0, 200), m.from, { kx: num(m.kx, -10, 10), kz: num(m.kz, -10, 10), poison: m.poison ? 1 : 0, kb: num(m.kb, 0, 5) }); c.flash = 0.1; } } break;
+      case 'scare': if (this.isHost) { const c = cr(m.id); if (c) this.hostScare(c, { x: num(m.x, -5000, 5000), z: num(m.z, -5000, 5000) }); } break;
+      case 'cdie': { const c = cr(m.id), p = vec3(m.p); if (c && !c.dead && p) { c.pos.set(...p); c.die(); this.onCreatureDied(c, m.by); } break; }
+      case 'crev': { const c = cr(m.id); if (c) c.revive(num(m.x, -5000, 5000), num(m.z, -5000, 5000)); break; }
+      case 'hurt': if (m.to === this.myId) this.hurtLocal(int(m.dmg, 0, 150), cr(m.by) || { def: { name: 'something' } }, num(m.dx, -1, 1), num(m.dz, -1, 1)); break;
       case 'boulder': { const b = this.world.boulders.find(x => x.id === m.id); if (b && !b.col.dead) { b.col.dead = true; b.mesh.visible = false; this.fx.emit(b.x, b.y + 1.5, b.z, 40, { colors: ['#82797f', '#5a5260'], speed: 8, up: 8, size: 0.35, life: 1.2, gravity: 22 }); this.sound.smash(); } break; }
-      case 'world': for (const [id, x, y, z, t] of m.dead || []) { const cr = this.creatures.get(id); if (cr && !cr.dead) { cr.pos.set(x, y, z); cr.die(); cr.deadT = t; } }
-        for (const id of m.boulders || []) { const b = this.world.boulders.find(x => x.id === id); if (b) { b.col.dead = true; b.mesh.visible = false; } } if (m.boss && !this.boss) this.spawnBoss(true); if (m.bossDead && this.boss) { this.boss.hp = 0; this.boss.die(); } break;
+      case 'world':
+        if (m.to && m.to !== this.myId) break;
+        for (const d of (Array.isArray(m.dead) ? m.dead : []).slice(0, 400)) { if (!Array.isArray(d)) continue; const c = cr(d[0]), p = vec3(d.slice(1, 4)); if (c && !c.dead && p) { c.pos.set(...p); c.die(); c.deadT = num(d[4], 0, 600); } }
+        for (const id of (Array.isArray(m.boulders) ? m.boulders : []).slice(0, 400)) { const b = this.world.boulders.find(x => x.id === id); if (b) { b.col.dead = true; b.mesh.visible = false; } }
+        if (m.boss && !this.boss) this.spawnBoss(true); if (m.bossDead && this.boss) { this.boss.hp = 0; this.boss.die(); } break;
       case 'boss': if (!this.boss) this.spawnBoss(true); break;
-      case 'fb': this.spawnFireball(m); break;
-      case 'bslam': this.shake(0.6); this.sound.smash(); this.fx.emit(m.p[0], m.p[1] - 1, m.p[2], 40, { colors: ['#3b3342', '#dc7d45'], speed: 9, up: 6, size: 0.3, life: 1, gravity: 20 }); break;
+      case 'fb': { const p = vec3(m.p), v = vec3(m.v, 80); if (p && v && this.projectiles.length < 40) this.spawnFireball({ p, v, dmg: int(m.dmg, 0, 80) }); break; }
+      case 'bslam': { const p = vec3(m.p); if (!p) break; this.shake(0.6); this.sound.smash(); this.fx.emit(p[0], p[1] - 1, p[2], 40, { colors: ['#3b3342', '#dc7d45'], speed: 9, up: 6, size: 0.3, life: 1, gravity: 20 }); break; }
     }
+  }
+  say(text) {
+    const t = Array.from(String(text).replace(/[\p{C}]/gu, '').replace(/\s+/g, ' ').trim()).slice(0, 120).join(''); if (!t) return;
+    if (!this.net) { this.ui.chatSys('Chat reaches other chefs when you play online.'); return; }
+    this.net.send({ t: 'chat', m: t });
+  }
+  setRoster(list) {
+    const clean = (Array.isArray(list) ? list : []).slice(0, 8).map(p => ({ id: String(p && p.id || ''), name: cleanName(p && p.name), host: !!(p && p.host) }));
+    if (this.net) { this.net.roster = clean; this.net.names = Object.fromEntries(clean.map(p => [p.id, p.name])); }
+    this.ui.roster(clean, this.myId);
   }
   sendWorld(to) { this.net.send({ t: 'world', to, boulders: this.world.boulders.filter(b => b.col.dead).map(b => b.id), dead: [...this.creatures.values()].filter(c => c.dead && !c.def.boss).map(c => [c.id, r2(c.pos.x), r2(c.pos.y), r2(c.pos.z), Math.round(c.deadT)]), boss: !!this.boss, bossDead: !!(this.boss && this.boss.dead) }); }
   remoteState(m) {
+    const p = vec3(m.p); if (!p) return;
+    const name = (this.net && this.net.names && this.net.names[m.from]) || cleanName(m.name);
+    const ch = charOf(m.ch).id, eq = m.eq && typeof m.eq === 'object' ? m.eq : {};
     let r = this.remotes.get(m.from);
     if (!r) {
-      const av = new Avatar(this.lib, m.ch); this.scene.add(av.root);
-      r = { avatar: av, pos: new THREE.Vector3(...m.p), tp: new THREE.Vector3(...m.p), yaw: m.y, ty: m.y, eq: {}, name: m.name };
-      r.tag = this.makeTag(m.name); this.scene.add(r.tag);
+      if (this.remotes.size >= 7) return;
+      const av = new Avatar(this.lib, ch); this.scene.add(av.root);
+      r = { avatar: av, pos: new THREE.Vector3(...p), tp: new THREE.Vector3(...p), yaw: num(m.y, -10, 10), ty: num(m.y, -10, 10), eq: {}, name };
+      r.tag = this.makeTag(name); this.scene.add(r.tag);
       this.remotes.set(m.from, r);
     }
-    r.tp.set(...m.p); r.ty = m.y; r.anim = m.a; r.ps = m.ps; r.ab = m.ab; r.dead = !!m.dead; r.level = m.lvl; r.hp = m.hp; r.mhp = m.mhp; r.hearts = m.hearts; r.tg = m.tg;
-    if (r.avatar.char !== m.ch) r.avatar.setChar(m.ch);
-    for (const s of SLOTS) if ((r.avatar.ids()[s] || null) !== (m.eq[s] || null)) r.avatar.setPart(s, m.eq[s] || null);
-    if (m.os && m.os !== r.lastOs) r.avatar.play(m.os);
-    r.lastOs = m.os;
-    if (m.name !== r.name) { r.name = m.name; r.tag.removeFromParent(); r.tag = this.makeTag(m.name); this.scene.add(r.tag); }
+    r.tp.set(...p); r.ty = num(m.y, -10, 10); r.anim = typeof m.a === 'string' ? m.a.slice(0, 24) : 'idle'; r.ps = typeof m.ps === 'string' ? m.ps.slice(0, 12) : 'idle'; r.ab = m.ab ? 1 : 0; if (r.dead && !m.dead) r.avatar.revive(); r.dead = !!m.dead;
+    r.level = int(m.lvl, 1, 999, 1); r.mhp = int(m.mhp, 1, 9999, 100); r.hp = int(m.hp, 0, r.mhp); r.hearts = int(m.hearts, 0, 4); r.tg = vec3(m.tg);
+    if (r.avatar.char !== ch) r.avatar.setChar(ch);
+    for (const s of SLOTS) { const want = own(PARTS, eq[s]) && PARTS[eq[s]].slot === s ? eq[s] : null; if ((r.avatar.ids()[s] || null) !== want) r.avatar.setPart(s, want); }
+    const os = typeof m.os === 'string' ? m.os.slice(0, 24) : null;
+    if (os && os !== r.lastOs) r.avatar.play(os);
+    r.lastOs = os;
+    if (name !== r.name) { r.name = name; r.tag.removeFromParent(); r.tag = this.makeTag(name); this.scene.add(r.tag); }
     this.updateSeal();
   }
   removeRemote(id) { const r = this.remotes.get(id); if (!r) return; r.avatar.dispose(); r.tag.removeFromParent(); this.remotes.delete(id); }
